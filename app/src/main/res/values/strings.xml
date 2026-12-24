@@ -26,7 +26,7 @@
     <string name="search">Search</string>
     <string name="text_size">Text</string>
     <string name="spacing">Spacing</string>
-    <string name="letters_side">Letters</string>
+    <string name="letters_side">Letter side</string>
     <string name="vibration">Vibration</string>
     <string name="home_app">Home app</string>
     <string name="small">Small</string>
@@ -44,4 +44,23 @@
     <string name="import_failed">That file isn\'t a font znbed can use. Try a TTF or OTF file.</string>
     <string name="font_licences">Font licences</string>
     <string name="close">Close</string>
+    <string name="letters_height">Letter height</string>
+    <string name="low">Low</string>
+    <string name="middle">Middle</string>
+    <string name="high">High</string>
+    <string name="huge">Huge</string>
+    <string name="bold">Bold</string>
+    <string name="contrast">Contrast</string>
+    <string name="normal">Normal</string>
+    <string name="icons">Icons</string>
+    <string name="calm">Calm</string>
+    <string name="original">Original</string>
+    <string name="none">None</string>
+    <string name="icon_packs">Icon packs</string>
+    <string name="no_packs">Icon packs you install show up here. Packs made for Nova or ADW work.</string>
+    <string name="home">Home</string>
+    <string name="all_apps">All apps</string>
+    <string name="options">options</string>
+    <string name="other_letters">Numbers and symbols</string>
+    <string name="font_is">Font: %s</string>
 </resources>

@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -66,7 +67,7 @@ class HomeActivity : Activity(), AppActions {
     private lateinit var icons: IconStore
     private lateinit var adapter: AppListAdapter
     private lateinit var layout: LinearLayoutManager
-    private lateinit var homePane: LinearLayout
+    private lateinit var homePane: HomePane
     private lateinit var listPane: LinearLayout
     private lateinit var setHome: TextView
     private lateinit var undoBar: LinearLayout
@@ -89,15 +90,19 @@ class HomeActivity : Activity(), AppActions {
     /** Builds every view for the current look. Runs at start and after the look changes. */
     private fun rebuild() {
         style = Style(this, config.look)
-        icons = app.iconsAt(style.icon)
+        icons = app.iconsAt(style.icon, style.look.icons)
         mode = Mode.HOME
         setContentView(build())
         render()
         // After the first frame, lay the list out invisibly so the first rail slide is already smooth.
         list.post {
             if (mode == Mode.HOME) listPane.visibility = View.INVISIBLE
-            icons.preload(visible)
+            preload()
         }
+    }
+
+    private fun preload() {
+        if (style.showsIcons) icons.preload(visible)
     }
 
     override fun onStart() {
@@ -135,7 +140,7 @@ class HomeActivity : Activity(), AppActions {
         refreshAuto()
         if (!isDestroyed) {
             render()
-            if (changed) icons.preload(visible)
+            if (changed) preload()
         }
     }
 
@@ -160,7 +165,11 @@ class HomeActivity : Activity(), AppActions {
             render()
         }
         undoBar.removeCallbacks(hideUndoLater)
-        undoBar.postDelayed(hideUndoLater, 6000)
+        // People who need longer to read or reach can ask Android for more time.
+        val time = getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(
+            6000, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS,
+        )
+        undoBar.postDelayed(hideUndoLater, time.toLong())
     }
 
     private val hideUndoLater = Runnable { hideUndo() }
@@ -182,7 +191,7 @@ class HomeActivity : Activity(), AppActions {
         val byKey = visible.associateBy { it.key }
         val apps = topApps(config.pins, config.auto, byKey.keys).map(byKey::getValue)
         while (topRows.childCount > apps.size) topRows.removeViewAt(topRows.childCount - 1)
-        while (topRows.childCount < apps.size) topRows.addView(AppRow(this, icons, style, style.homeRow).also { row ->
+        while (topRows.childCount < apps.size) topRows.addView(AppRow(this, icons, style).also { row ->
             row.setOnClickListener { open(row) }
             row.setOnLongClickListener { menu(row); true }
         })
@@ -208,6 +217,7 @@ class HomeActivity : Activity(), AppActions {
         }
         val changed = mode != next
         mode = next
+        listPane.accessibilityPaneTitle = getString(if (next == Mode.SEARCH) R.string.search else R.string.all_apps)
         homePane.visibility = if (next == Mode.HOME) View.VISIBLE else View.INVISIBLE
         listPane.visibility = if (next == Mode.HOME) View.INVISIBLE else View.VISIBLE
         query.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
@@ -335,7 +345,7 @@ class HomeActivity : Activity(), AppActions {
         onSwipeDown = ::openNotifications
         addView(homePane, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(listPane, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        addView(rail, FrameLayout.LayoutParams(dp(200), MATCH_PARENT, if (style.look.railLeft) Gravity.LEFT else Gravity.RIGHT))
+        addView(rail, FrameLayout.LayoutParams(dp(Style.RAIL_DP), MATCH_PARENT, if (style.look.railLeft) Gravity.LEFT else Gravity.RIGHT))
         // Covers the search bar, never the rail or an app.
         addView(undoBar, FrameLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP), Gravity.BOTTOM).apply {
             setMargins(style.left, 0, style.right, dp(BAR_GAP_DP))
@@ -348,8 +358,8 @@ class HomeActivity : Activity(), AppActions {
     }
 
     /** Time at the top to look at; everything you touch at the bottom, within thumb reach. */
-    private fun buildHome() = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
+    private fun buildHome() = HomePane(this, style).apply {
+        accessibilityPaneTitle = getString(R.string.home)
         fun aligned(v: View) = v.apply { setPadding(style.left, 0, style.right, 0) }
 
         setHome = style.text(14f).apply {
@@ -359,11 +369,12 @@ class HomeActivity : Activity(), AppActions {
             paint.isUnderlineText = true
             setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
         }
-        topRows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        topRows = rows
+        filler = Space(context) // widgets go here
 
         searchButton = style.text(15f).apply {
             setText(R.string.search)
-            setTextColor(FAINT)
+            setTextColor(style.faint)
             gravity = Gravity.CENTER_VERTICAL
             background = Style.rounded(context, Style.SURFACE, 24)
             setPadding(dp(14), 0, dp(14), 0)
@@ -375,6 +386,7 @@ class HomeActivity : Activity(), AppActions {
             setImageResource(R.drawable.ic_settings)
             scaleType = ImageView.ScaleType.CENTER
             contentDescription = getString(R.string.settings)
+            Style.touchable(this)
             setOnClickListener { openSettings() }
         }
         val bar = LinearLayout(context).apply {
@@ -385,7 +397,7 @@ class HomeActivity : Activity(), AppActions {
         addView(aligned(style.clock(style.look.text.clock, "h:mm", "HH:mm")), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
         addView(aligned(style.clock(15f, "EEE, MMM d", "EEE, MMM d")))
         addView(aligned(setHome))
-        addView(Space(context), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f)) // widgets go here
+        addView(filler, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(topRows, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)).apply { setMargins(style.left, dp(8), style.right, dp(BAR_GAP_DP)) })
         setOnLongClickListener { openSettings(); true }
@@ -395,7 +407,7 @@ class HomeActivity : Activity(), AppActions {
         query = EditText(context).apply {
             style.apply(this, 16f)
             setHint(R.string.search_hint)
-            setHintTextColor(FAINT)
+            setHintTextColor(style.faint)
             background = Style.rounded(context, Style.SURFACE, 24)
             setPadding(dp(14), 0, dp(14), 0)
             compoundDrawablePadding = dp(10)
@@ -416,7 +428,7 @@ class HomeActivity : Activity(), AppActions {
                 override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) = Unit
             })
         }
-        adapter = AppListAdapter({ AppRow(this@HomeActivity, icons, style, style.row) }, ::open, ::menu)
+        adapter = AppListAdapter(style.dimmed, { AppRow(this@HomeActivity, icons, style) }, ::open, ::menu)
         layout = LinearLayoutManager(context)
         list = RecyclerView(context).apply {
             layoutManager = layout
@@ -446,7 +458,7 @@ class HomeActivity : Activity(), AppActions {
         setPadding(dp(16), 0, 0, 0)
         visibility = View.GONE
         isClickable = true // a near miss does nothing instead of reaching the search bar underneath
-        undoText = style.text(15f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        undoText = style.text(15f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         addView(undoText, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addView(style.text(15f).apply {
             setText(R.string.undo)
@@ -461,6 +473,5 @@ class HomeActivity : Activity(), AppActions {
         const val DAY_MS = 24 * 60 * 60 * 1000L
         const val BAR_DP = 48
         const val BAR_GAP_DP = 10
-        const val FAINT = 0xB3FFFFFF.toInt()
     }
 }

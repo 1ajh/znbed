@@ -10,40 +10,54 @@ import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
+import app.znbed.R
 import app.znbed.data.IconStore
 import app.znbed.logic.AppEntry
 import app.znbed.logic.sectionOf
 
 /** One app: a single full-width text view with its icon, the cheapest row there is. */
-class AppRow(context: Context, private val icons: IconStore, private val style: Style, heightPx: Int) : TextView(context) {
+class AppRow(context: Context, private val icons: IconStore, private val style: Style) : TextView(context) {
     var app: AppEntry? = null
         private set
 
     /** Shown in the margin on the first app of each letter, so letters take no rows of their own. */
     private var letter: Char? = null
     private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x99FFFFFF.toInt()
+        color = this@AppRow.style.faint
         textAlign = Paint.Align.CENTER
         typeface = this@AppRow.style.typeface
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics)
+        textSize = 13 * resources.displayMetrics.density
     }
 
     init {
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx)
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, style.row)
         setPadding(style.left, 0, style.right, 0)
         gravity = Gravity.CENTER_VERTICAL
         style.apply(this, style.look.text.row)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         compoundDrawablePadding = style.dp(14)
+        Style.touchable(this)
+    }
+
+    /** Makes the row, and its text if needed, fit [height]. True if anything changed. */
+    fun fit(height: Int): Boolean {
+        if (layoutParams.height == height) return false
+        layoutParams.height = height
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, minOf(style.textPx, height / style.lineRatio))
+        forceLayout() // called mid-measure, so skip the cached size
+        return true
     }
 
     fun bind(entry: AppEntry, letter: Char? = null) {
         app = entry
         this.letter = letter
         text = entry.label
+        invalidate()
+        if (!style.showsIcons) return
         val bitmap = icons.ready(entry)
         setIcon(bitmap?.let { BitmapDrawable(resources, it) } ?: ColorDrawable(0))
         if (bitmap == null) icons.load(entry) { if (app == entry) setIcon(BitmapDrawable(resources, it)) }
@@ -52,6 +66,13 @@ class AppRow(context: Context, private val icons: IconStore, private val style: 
     private fun setIcon(icon: android.graphics.drawable.Drawable) {
         icon.setBounds(0, 0, style.icon, style.icon)
         setCompoundDrawables(icon, null, null, null)
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (isLongClickable) info.addAction(
+            AccessibilityNodeInfo.AccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, context.getString(R.string.options)),
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -64,6 +85,7 @@ class AppRow(context: Context, private val icons: IconStore, private val style: 
 }
 
 class AppListAdapter(
+    private val dimmed: Float,
     private val newRow: () -> AppRow,
     private val onTap: (AppRow) -> Unit,
     private val onHold: (AppRow) -> Unit,
@@ -104,7 +126,7 @@ class AppListAdapter(
     }
 
     private fun alphaAt(position: Int) =
-        if (focus == null || sections.getOrNull(position) == null || sections[position] == focus) 1f else 0.3f
+        if (focus == null || sections.getOrNull(position) == null || sections[position] == focus) 1f else dimmed
 
     override fun getItemCount() = apps.size
 

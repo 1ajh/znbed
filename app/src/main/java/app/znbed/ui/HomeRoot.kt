@@ -19,6 +19,7 @@ class HomeRoot(context: Context) : FrameLayout(context) {
     init {
         // A second finger can't press something else while the first is on the rail.
         isMotionEventSplittingEnabled = false
+        clipChildren = false // the letter preview is drawn beside the rail, outside it
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {

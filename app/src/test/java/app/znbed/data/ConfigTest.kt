@@ -16,7 +16,8 @@ class ConfigTest {
 
     @Test fun roundTrip() {
         val c = Config(listOf("b", "a"), setOf("h"), mapOf("a" to "Ápp \"x\""), mapOf("a" to Usage(1.5, 99)), listOf("z"), 7,
-            Look("itim", TextSize.LARGE, Spacing.ROOMY, railLeft = true, haptics = false))
+            Look("itim", TextSize.HUGE, bold = true, contrast = true, spacing = Spacing.ROOMY, icons = Icons.PACK + "a.b",
+                railLeft = true, railHeight = RailHeight.HIGH, haptics = false))
         val store = ConfigStore(tmp.root)
         store.save(c)
         assertEquals(c, store.load())

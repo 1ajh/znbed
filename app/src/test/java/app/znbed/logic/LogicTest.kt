@@ -69,4 +69,12 @@ class LogicTest {
         assertEquals(200, sectionTop(1000, 800))
         assertEquals(0, sectionTop(1000, 3000))
     }
+
+    @Test fun railStaysOutOfTheCornerAndWithinOneSlide() {
+        val full = railBox(740f, 26, 26f, 72f)
+        assertEquals(740f - 72f, full.top + full.row * 26, 0.01f)
+        assertEquals(740f * 0.56f, full.row * 26, 0.01f)
+        assertEquals(26f, railBox(740f, 5, 26f, 72f).row, 0f)
+        assertEquals(0f, railBox(100f, 26, 26f, 72f).top, 0f)
+    }
 }

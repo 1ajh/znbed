@@ -47,6 +47,12 @@ Based on your current setup: black background, large clock, six apps, letters on
 - Search results grow up from the field, best match nearest the keyboard.
 - Settings has a live preview, text size, spacing, letter side, vibration, 18 bundled fonts plus the system font, and font import.
 
+### Changes in version 0.3
+
+- Letters: at most 56% of the height, 72dp above the bottom by default (low, middle, high). Drifting inward with a thumb arc no longer locks; only a move past about 42% of the width does.
+- Icons: calm (default, light symbol on a dark disc), original, none, or any Nova/ADW icon pack. Apps a pack misses use its frame, or calm.
+- Accessibility: letters act as a slider for screen readers, named screens and actions, a longer Undo if Android is set to give more time, bold, high contrast, huge text, and layouts that hold up at 200% system font size.
+
 ## Widgets
 
 ### Adapt, never scale

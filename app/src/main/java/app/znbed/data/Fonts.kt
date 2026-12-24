@@ -9,7 +9,8 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 
-data class FontChoice(val id: String, val label: String)
+/** [variable] fonts carry their own bold; the rest are thickened by Android. */
+data class FontChoice(val id: String, val label: String, val variable: Boolean = false)
 
 /** Built-in fonts live in assets/fonts next to their licences; imported ones in files/fonts. */
 object Fonts {
@@ -19,35 +20,38 @@ object Fonts {
 
     val groups: List<Pair<String, List<FontChoice>>> = listOf(
         "Clean" to listOf(
-            FontChoice(SYSTEM, "System"), FontChoice("figtree", "Figtree"), FontChoice("outfit", "Outfit"),
-            FontChoice("lexend", "Lexend"), FontChoice("spacegrotesk", "Space Grotesk"),
+            FontChoice(SYSTEM, "System"), FontChoice("figtree", "Figtree", true), FontChoice("outfit", "Outfit", true),
+            FontChoice("lexend", "Lexend", true), FontChoice("spacegrotesk", "Space Grotesk", true),
             FontChoice("atkinsonhyperlegible", "Hyperlegible"),
         ),
         "Rounded" to listOf(
-            FontChoice("quicksand", "Quicksand"), FontChoice("nunito", "Nunito"), FontChoice("comfortaa", "Comfortaa"),
+            FontChoice("quicksand", "Quicksand", true), FontChoice("nunito", "Nunito", true), FontChoice("comfortaa", "Comfortaa", true),
         ),
         "Handwritten" to listOf(
-            FontChoice("itim", "Itim"), FontChoice("patrickhand", "Patrick Hand"), FontChoice("caveat", "Caveat"),
+            FontChoice("itim", "Itim"), FontChoice("patrickhand", "Patrick Hand"), FontChoice("caveat", "Caveat", true),
         ),
-        "Serif" to listOf(FontChoice("lora", "Lora"), FontChoice("dmserifdisplay", "DM Serif Display")),
-        "Mono" to listOf(FontChoice("jetbrainsmono", "JetBrains Mono"), FontChoice("spacemono", "Space Mono")),
+        "Serif" to listOf(FontChoice("lora", "Lora", true), FontChoice("dmserifdisplay", "DM Serif Display")),
+        "Mono" to listOf(FontChoice("jetbrainsmono", "JetBrains Mono", true), FontChoice("spacemono", "Space Mono")),
         "Display" to listOf(
-            FontChoice("bebasneue", "Bebas Neue"), FontChoice("vt323", "VT323"), FontChoice("pixelifysans", "Pixelify Sans"),
+            FontChoice("bebasneue", "Bebas Neue"), FontChoice("vt323", "VT323"), FontChoice("pixelifysans", "Pixelify Sans", true),
         ),
     )
 
     private val loaded = HashMap<String, Typeface>()
 
     /** Falls back to the system font if [id] is unknown or its file is gone or damaged. */
-    fun typeface(context: Context, id: String): Typeface = loaded.getOrPut(id) {
+    fun typeface(context: Context, id: String, bold: Boolean = false): Typeface = loaded.getOrPut("$id|$bold") {
+        val system = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val choice = groups.firstNotNullOfOrNull { g -> g.second.find { it.id == id && id != SYSTEM } }
         val builder = when {
             id.startsWith(IMPORTED) -> Typeface.Builder(File(dir(context), File(id.removePrefix(IMPORTED)).name))
-            groups.any { g -> g.second.any { it.id == id && id != SYSTEM } } ->
-                // Several of these files default to a thin weight, so ask for regular.
-                Typeface.Builder(context.assets, "fonts/$id.ttf").setFontVariationSettings("'wght' 400")
-            else -> return Typeface.DEFAULT
+            choice != null ->
+                // Several of these files default to a thin weight, so always ask for one.
+                Typeface.Builder(context.assets, "fonts/$id.ttf").setFontVariationSettings("'wght' ${if (bold) 700 else 400}")
+            else -> return system
         }
-        load(builder) ?: return Typeface.DEFAULT
+        val face = load(builder) ?: return system
+        if (bold && choice?.variable != true) Typeface.create(face, Typeface.BOLD) else face
     }
 
     fun imported(context: Context): List<FontChoice> = dir(context).listFiles().orEmpty()

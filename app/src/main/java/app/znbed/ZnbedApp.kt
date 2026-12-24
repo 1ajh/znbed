@@ -18,7 +18,7 @@ class ZnbedApp : Application() {
     private val store by lazy { ConfigStore(filesDir) }
     private var icons: IconStore? = null
 
-    var installed: List<AppEntry> = emptyList()
+    @Volatile var installed: List<AppEntry> = emptyList()
 
     lateinit var config: Config
         private set
@@ -41,8 +41,12 @@ class ZnbedApp : Application() {
         }
     }
 
-    fun iconsAt(sizePx: Int): IconStore =
-        icons?.takeIf { it.sizePx == sizePx } ?: IconStore(this, source, sizePx).also { icons = it }
+    fun iconsAt(sizePx: Int, look: String): IconStore {
+        icons?.let { if (it.sizePx == sizePx && it.look == look) return it else it.close() }
+        return IconStore(this, source, sizePx, look) {
+            installed.mapTo(HashSet()) { it.key.substringBefore('/') }
+        }.also { icons = it }
+    }
 
     /** The name shown for an app: yours if you renamed it, otherwise its own. */
     fun label(key: String) = config.names[key] ?: installed.firstOrNull { it.key == key }?.label.orEmpty()

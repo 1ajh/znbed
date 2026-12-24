@@ -20,7 +20,9 @@ import app.znbed.R
 import app.znbed.ZnbedApp
 import app.znbed.data.FontChoice
 import app.znbed.data.Fonts
+import app.znbed.data.Icons
 import app.znbed.data.Look
+import app.znbed.data.RailHeight
 import app.znbed.data.Spacing
 import app.znbed.data.TextSize
 import app.znbed.logic.topApps
@@ -35,6 +37,9 @@ class SettingsActivity : Activity() {
     private lateinit var preview: LinearLayout
     private lateinit var previewLetters: TextView
     private lateinit var fonts: LinearLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var packs: LinearLayout
+    private val iconStyles = listOf(Icons.CALM, Icons.ORIGINAL, Icons.NONE)
     private val refreshers = ArrayList<() -> Unit>()
 
     private val density by lazy { resources.displayMetrics.density }
@@ -51,16 +56,34 @@ class SettingsActivity : Activity() {
             addView(preview)
             addView(previewLetters, FrameLayout.LayoutParams(dp(Style.RAIL_DP), WRAP_CONTENT))
         }
+        scroll = ScrollView(this)
         fonts = column()
+        packs = column()
 
         val options = column().apply {
             setPadding(dp(16), dp(8), dp(16), dp(24))
-            addView(segments(R.string.text_size, listOf(R.string.small, R.string.medium, R.string.large),
+            // Fonts are a long list, so they sit last with a way straight to them.
+            addView(link(R.string.font_is) { scroll.smoothScrollTo(0, fonts.top) }.also { v ->
+                refreshers += {
+                    val known = Fonts.groups.flatMap { it.second } + Fonts.imported(this@SettingsActivity)
+                    v.text = getString(R.string.font_is, known.find { it.id == look.font }?.label ?: known[0].label) + "  ›"
+                }
+            })
+            addView(segments(R.string.text_size, listOf(R.string.small, R.string.medium, R.string.large, R.string.huge),
                 { look.text.ordinal }) { set(look.copy(text = TextSize.entries[it])) })
+            addView(segments(R.string.bold, listOf(R.string.off, R.string.on),
+                { if (look.bold) 1 else 0 }) { set(look.copy(bold = it == 1)) })
+            addView(segments(R.string.contrast, listOf(R.string.normal, R.string.high),
+                { if (look.contrast) 1 else 0 }) { set(look.copy(contrast = it == 1)) })
+            addView(segments(R.string.icons, listOf(R.string.calm, R.string.original, R.string.none),
+                { iconStyles.indexOf(look.icons) }) { set(look.copy(icons = iconStyles[it])) })
+            addView(packs)
             addView(segments(R.string.spacing, listOf(R.string.compact, R.string.cozy, R.string.roomy),
                 { look.spacing.ordinal }) { set(look.copy(spacing = Spacing.entries[it])) })
             addView(segments(R.string.letters_side, listOf(R.string.left, R.string.right),
                 { if (look.railLeft) 0 else 1 }) { set(look.copy(railLeft = it == 0)) })
+            addView(segments(R.string.letters_height, listOf(R.string.low, R.string.middle, R.string.high),
+                { look.railHeight.ordinal }) { set(look.copy(railHeight = RailHeight.entries[it])) })
             addView(segments(R.string.vibration, listOf(R.string.on, R.string.off),
                 { if (look.haptics) 0 else 1 }) { set(look.copy(haptics = it == 0)) })
             addView(link(R.string.hidden_apps) { hiddenApps() })
@@ -70,7 +93,7 @@ class SettingsActivity : Activity() {
         }
         setContentView(column().apply {
             addView(previewBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(16), dp(8), dp(16), 0) })
-            addView(ScrollView(context).apply { addView(options) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(scroll.apply { addView(options) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             setOnApplyWindowInsetsListener { v, insets ->
                 val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 v.setPadding(i.left, i.top, i.right, i.bottom)
@@ -78,6 +101,13 @@ class SettingsActivity : Activity() {
             }
         })
         buildFonts()
+        update()
+    }
+
+    /** Every visit, so a pack you just installed is there when you come back. */
+    override fun onStart() {
+        super.onStart()
+        buildPacks()
         update()
     }
 
@@ -89,7 +119,7 @@ class SettingsActivity : Activity() {
     private fun update() {
         refreshers.forEach { it() }
         val style = Style(this, look)
-        val icons = app.iconsAt(style.icon)
+        val icons = app.iconsAt(style.icon, look.icons)
         previewLetters.typeface = style.typeface
         (previewLetters.layoutParams as FrameLayout.LayoutParams).gravity =
             Gravity.CENTER_VERTICAL or if (look.railLeft) Gravity.LEFT else Gravity.RIGHT
@@ -100,8 +130,33 @@ class SettingsActivity : Activity() {
         val byKey = app.installed.filter { it.key !in app.config.hidden }.associateBy { it.key }
         topApps(app.config.pins, app.config.auto, byKey.keys).ifEmpty { byKey.keys.toList() }.take(2).forEach { key ->
             val entry = byKey.getValue(key).copy(label = app.label(key))
-            preview.addView(AppRow(this, icons, style, style.homeRow).apply { bind(entry) })
+            preview.addView(AppRow(this, icons, style).apply { bind(entry) })
         }
+    }
+
+    // --- icon packs ---
+
+    private val packRefreshers = ArrayList<() -> Unit>()
+
+    private fun buildPacks() {
+        packs.removeAllViews()
+        refreshers.removeAll(packRefreshers.toSet())
+        packRefreshers.clear()
+        val found = Icons.packs(this)
+        if (found.isEmpty()) {
+            packs.addView(label(13f, getString(R.string.no_packs)).apply {
+                setTextColor(FAINT)
+                setPadding(dp(4), dp(2), dp(4), dp(8))
+            })
+        } else {
+            addGroup(packs, getString(R.string.icon_packs), found.map { (id, name) ->
+                tile(name).apply {
+                    setOnClickListener { set(look.copy(icons = id)) }
+                    packRefreshers += { mark(this, look.icons == id) }
+                }
+            })
+        }
+        refreshers += packRefreshers
     }
 
     // --- fonts ---
@@ -110,22 +165,22 @@ class SettingsActivity : Activity() {
         fonts.removeAllViews()
         refreshers.removeAll(fontRefreshers.toSet())
         fontRefreshers.clear()
-        Fonts.groups.forEach { (name, choices) -> addGroup(name, choices.map(::fontTile)) }
+        Fonts.groups.forEach { (name, choices) -> addGroup(fonts, name, choices.map(::fontTile)) }
         val import = tile(getString(R.string.import_font)).apply { setOnClickListener { pickFont() } }
-        addGroup(getString(R.string.your_fonts), Fonts.imported(this).map(::fontTile) + import)
+        addGroup(fonts, getString(R.string.your_fonts), Fonts.imported(this).map(::fontTile) + import)
         refreshers += fontRefreshers
     }
 
     private val fontRefreshers = ArrayList<() -> Unit>()
 
-    private fun addGroup(name: String, tiles: List<TextView>) {
-        fonts.addView(label(13f, name).apply {
+    private fun addGroup(into: LinearLayout, name: String, tiles: List<TextView>) {
+        into.addView(label(13f, name).apply {
             setTextColor(FAINT)
             setPadding(dp(4), dp(14), 0, dp(6))
             isAccessibilityHeading = true
         })
         tiles.chunked(2).forEach { pair ->
-            fonts.addView(LinearLayout(this).apply {
+            into.addView(LinearLayout(this).apply {
                 isBaselineAligned = false // fonts have different baselines; line up the tiles instead
                 pair.forEach { addView(it, cell()) }
                 if (pair.size == 1) addView(View(context), cell())
@@ -204,7 +259,12 @@ class SettingsActivity : Activity() {
     private fun tile(value: String) = label(16f, value).apply {
         gravity = Gravity.CENTER
         maxLines = 1
+        ellipsize = android.text.TextUtils.TruncateAt.END
+        setPadding(dp(6), 0, dp(6), 0)
+        // Long names and big system text shrink to fit instead of being cut off.
+        setAutoSizeTextTypeUniformWithConfiguration(8, 16, 1, TypedValue.COMPLEX_UNIT_SP)
         background = Style.rounded(context, Style.SURFACE, 14)
+        Style.touchable(this)
     }
 
     private fun mark(view: TextView, chosen: Boolean) {
@@ -219,17 +279,29 @@ class SettingsActivity : Activity() {
         setOnClickListener { action() }
     }
 
-    /** One line: what it is on the left, all the choices on the right. */
-    private fun segments(title: Int, choices: List<Int>, chosen: () -> Int, pick: (Int) -> Unit) = LinearLayout(this).apply {
-        gravity = Gravity.CENTER_VERTICAL
-        addView(label(16f, getString(title)).apply { setPadding(dp(4), 0, 0, 0) }, LinearLayout.LayoutParams(dp(88), WRAP_CONTENT))
+    /** One line: what it is on the left, all the choices on the right. Big text gets two lines. */
+    private fun segments(title: Int, choices: List<Int>, chosen: () -> Int, pick: (Int) -> Unit): View {
+        val buttons = LinearLayout(this).apply { isBaselineAligned = false }
         choices.forEachIndexed { i, name ->
-            addView(tile(getString(name)).apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            buttons.addView(tile(getString(name)).apply {
+                setAutoSizeTextTypeUniformWithConfiguration(8, 14, 1, TypedValue.COMPLEX_UNIT_SP)
                 contentDescription = "${getString(title)}: ${getString(name)}"
                 setOnClickListener { pick(i) }
                 refreshers += { mark(this, chosen() == i) }
             }, cell())
+        }
+        val name = label(16f, getString(title)).apply { setPadding(dp(4), 0, 0, 0) }
+        return LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            if (resources.configuration.fontScale > 1.3f) {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.START
+                addView(name)
+                addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            } else {
+                addView(name, LinearLayout.LayoutParams(dp(104), WRAP_CONTENT))
+                addView(buttons, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
         }
     }
 
