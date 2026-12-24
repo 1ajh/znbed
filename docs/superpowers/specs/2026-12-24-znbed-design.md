@@ -67,6 +67,12 @@ Based on your current setup: black background, large clock, six apps, letters on
 - The date line shows the battery level.
 - Not done yet: stacks, dragging to reorder, borders, opacity and labels.
 
+### Changes in version 0.6
+
+- Weather is off until you pick your area or a city. It shows as a line under the date, or as znbed's own widget, which adds hours and then days as it gets more room.
+- Refreshes when home opens or the connection returns, if it is over an hour old. Offline, it shows the saved forecast for the current hour with its age, and nothing once the forecast has run out.
+- Not done yet: next alarm, calendar and note widgets.
+
 ## Widgets
 
 ### Adapt, never scale

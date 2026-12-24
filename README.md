@@ -6,10 +6,11 @@ A small, fast Android launcher: your top apps, a letter strip for everything els
 - **Search:** swipe up and type. The best match sits right above the keyboard.
 - **Calm icons:** one color and one shape for every app, or the originals, none, or a Nova/ADW icon pack.
 - **Widgets that fit:** any app's widget gets its exact size, never scaled, lined up with your clock. Hold an empty part of home to add, resize, move or restyle them.
+- **Weather:** in the date area or as a widget, refreshed when you open home. It keeps working offline from the last forecast and says how old it is.
 - **Yours:** 18 fonts plus your own, text size, bold, contrast, spacing, letter side and height.
 - **Light:** native Kotlin and Android views, no services, no ads, no accounts.
 
-Needs Android 12 or newer. Weather is next; see the [design and build plan](docs/superpowers/specs/2026-12-24-znbed-design.md).
+Needs Android 12 or newer. See the [design and build plan](docs/superpowers/specs/2026-12-24-znbed-design.md).
 
 ## Build
 
@@ -23,6 +24,8 @@ The APK lands in `app/build/outputs/apk/release/`. It is signed with the debug k
 
 The tests also draw every screen to `app/build/screens/`.
 
-## Licences
+## Licences and credits
+
+Weather data by [Open-Meteo.com](https://open-meteo.com/) (free for non-commercial use). znbed sends it only a position rounded to about 10 km, or the city you pick.
 
 The bundled fonts are under the SIL Open Font License; each one's text is beside it in `app/src/main/assets/fonts`.

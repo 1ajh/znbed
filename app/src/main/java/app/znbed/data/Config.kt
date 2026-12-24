@@ -18,6 +18,7 @@ data class Config(
     val look: Look = Look(),
     val tiles: List<Tile> = emptyList(),
     val tileAlign: Align = Align.LEFT,
+    val weather: WeatherPrefs = WeatherPrefs(),
 ) {
     fun toJson(): String = JSONObject()
         .put("version", 1)
@@ -30,6 +31,7 @@ data class Config(
         .put("auto", JSONArray(auto))
         .put("autoAt", autoAt)
         .put("look", look.toJson())
+        .put("weather", weather.toJson())
         .put("widgetAlign", tileAlign.name.lowercase())
         .put("widgets", JSONArray(tiles.map { t ->
             JSONObject().put("id", t.id).put("provider", t.provider).put("columns", t.cols).put("height", t.height)
@@ -52,6 +54,7 @@ data class Config(
                 auto = o.strings("auto"),
                 autoAt = o.optLong("autoAt"),
                 look = Look.fromJson(o.optJSONObject("look")),
+                weather = WeatherPrefs.fromJson(o.optJSONObject("weather")),
                 tileAlign = Align.entries.find { it.name.equals(o.optString("widgetAlign"), true) } ?: Align.LEFT,
                 tiles = o.optJSONArray("widgets")?.let { a ->
                     List(a.length()) { i ->

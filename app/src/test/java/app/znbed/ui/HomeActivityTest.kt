@@ -48,50 +48,7 @@ import java.io.File
 import java.time.Duration
 import kotlin.random.Random
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Robo(qualifiers = "w384dp-h823dp-xxhdpi")
-class HomeActivityTest {
-    private lateinit var controller: ActivityController<HomeActivity>
-    private lateinit var home: HomeActivity
-    private val root get() = home.rail.parent as View
-    private val names = listOf("Firefox", "Discord", "TikTok", "YouTube", "Apple Music", "SoundCloud", "Zoom", "1Password")
-    private fun key(name: String) = "com.${name.lowercase().replace(" ", "")}/.Main#0"
-
-    @Before fun open() {
-        val files = RuntimeEnvironment.getApplication().filesDir
-        File(files, "apps.json").writeText(
-            names.joinToString(",", "[", "]") { """{"k":"${key(it)}","l":"$it","v":"1"}""" },
-        )
-        ConfigStore(files).save(Config(pins = listOf(key("Firefox"), "com.gone/.Main#0", key("Discord"))))
-        RuntimeEnvironment.getApplication().onCreate() // the app started before these files existed
-        controller = Robolectric.buildActivity(HomeActivity::class.java).setup()
-        home = controller.get()
-        idle(1000)
-    }
-
-    private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
-
-    /** Robolectric ignores LauncherApps launches, so read the launch record znbed saves for each one. */
-    private fun launched(): Set<String> {
-        Thread.sleep(300) // saved on a background thread
-        return ConfigStore(home.filesDir).load().usage.keys
-    }
-
-    private fun touch(action: Int, x: Float, y: Float) {
-        val now = SystemClock.uptimeMillis()
-        MotionEvent.obtain(now, now, action, x, y, 0).also { root.dispatchTouchEvent(it); it.recycle() }
-    }
-
-    private val railX get() = root.width - 20f
-
-    /** A height on the letters: 0 is the top of the star, 1 the bottom of the last letter. */
-    private fun railY(at: Float): Float {
-        val d = home.resources.displayMetrics.density
-        val box = railBox(home.rail.height.toFloat(), home.rail.letters.size, 26 * d, 72 * d)
-        return box.top + box.row * home.rail.letters.size * at
-    }
-
+class HomeActivityTest : HomeTest() {
     @Test fun pinsShowInOrderWithoutMissingApps() {
         val rows = (0 until home.topRows.childCount).map { (home.topRows.getChildAt(it) as AppRow).text.toString() }
         assertEquals(listOf("Firefox", "Discord"), rows.take(2))
@@ -124,55 +81,6 @@ class HomeActivityTest {
         idle(50)
         touch(MotionEvent.ACTION_UP, at[0] + 100f, at[1] + 40f)
         idle(50)
-    }
-
-    private fun app() = home.application as ZnbedApp
-    private fun shownNames() = home.list.let { l -> (0 until l.childCount).map { l.getChildAt(it) as AppRow } }
-
-    /** Rebuilds home with [look], the way returning from settings does. */
-    private fun use(look: Look) {
-        controller.pause().stop()
-        app().save(app().config.copy(look = look))
-        controller.start().resume()
-        idle(1000)
-    }
-
-    private fun shot(name: String, view: View = root) {
-        idle(500)
-        val b = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(Canvas(b).apply { drawColor(Color.BLACK) })
-        File("build/screens").mkdirs()
-        File("build/screens/$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 90, it) }
-    }
-
-    /** Loud sample icons: even ones offer their own symbol, odd ones only a full-color picture. */
-    private fun sample(i: Int): Drawable {
-        val loud = ColorDrawable(Color.HSVToColor(floatArrayOf(i * 45f, 1f, 1f)))
-        val shape = object : Drawable() {
-            override fun draw(c: Canvas) {
-                val b = bounds; val r = b.width() / 6f
-                val p = Paint(1).apply { color = shade }
-                c.drawRoundRect(b.exactCenterX() - r, b.exactCenterY() - r, b.exactCenterX() + r, b.exactCenterY() + r, r / 2, r / 2, p)
-            }
-            var shade = Color.YELLOW
-            override fun setTint(t: Int) { shade = t }
-            override fun setAlpha(a: Int) = Unit
-            override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
-            @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
-        }
-        return if (i % 2 == 0 && android.os.Build.VERSION.SDK_INT >= 33) AdaptiveIconDrawable(loud, shape, shape)
-        else AdaptiveIconDrawable(loud, shape)
-    }
-
-    /** Fake apps have no icons, so put samples where znbed caches the ones it has drawn. */
-    private fun fakeIcons(sizeDp: Int, look: String) {
-        val px = (sizeDp * home.resources.displayMetrics.density).toInt()
-        val dir = File(home.cacheDir, "icons").apply { mkdirs() }
-        val style = Integer.toHexString("${look}null|${Icons.DRAWING}".hashCode())
-        names.forEachIndexed { i, n ->
-            val b = if (look == Icons.CALM) Icons.calm(sample(i), px, n) else Icons.original(sample(i), px)
-            File(dir, Integer.toHexString(key(n).hashCode()) + "-1-$px-$style.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        }
     }
 
     @Test fun calmIconsHaveNoColorAndOneShape() = names.indices.forEach { i ->
@@ -275,7 +183,7 @@ class HomeActivityTest {
             val bar = home.searchButton
             val pane = bar.parent as View
             assertTrue("${font.label}: search bar cut off", bar.bottom <= pane.height && bar.height > 0)
-            assertTrue("${font.label}: apps overlap the clock", home.topRows.top >= (pane as ViewGroup).getChildAt(2).bottom)
+            assertTrue("${font.label}: apps overlap the clock", home.topRows.top >= (pane as ViewGroup).getChildAt(3).bottom)
         }
     }
 
@@ -412,167 +320,6 @@ class HomeActivityTest {
             b.performClick()
             assertEquals(SettingsActivity::class.java.name, shadowOf(home).nextStartedActivity.component!!.className)
         }
-    }
-
-    // --- widgets ---
-
-    /** A stand-in for Finch: two cells square, resizable both ways. */
-    private fun finch(change: AppWidgetProviderInfo.() -> Unit = {}): AppWidgetProviderInfo {
-        val d = home.resources.displayMetrics.density
-        return AppWidgetProviderInfo().apply {
-            provider = ComponentName("com.finch", "com.finch.Widget")
-            minWidth = (110 * d).toInt(); minHeight = (110 * d).toInt()
-            minResizeWidth = (60 * d).toInt(); minResizeHeight = (60 * d).toInt()
-            resizeMode = AppWidgetProviderInfo.RESIZE_BOTH
-            targetCellWidth = 2; targetCellHeight = 2
-            org.robolectric.util.ReflectionHelpers.setField(this, "providerInfo", android.content.pm.ActivityInfo().apply {
-                packageName = "com.finch"; name = "com.finch.Widget"
-                applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = "com.finch"; uid = android.os.Process.myUid() }
-            })
-            change()
-        }
-    }
-
-    private fun widgets() = shadowOf(AppWidgetManager.getInstance(home))
-
-    private fun addFinch(info: AppWidgetProviderInfo = finch()) {
-        widgets().addInstalledProvider(info)
-        widgets().setAllowedToBindAppWidgets(true)
-        home.addWidget(info)
-        // Android asks once whether znbed may show widgets. Say yes, and bind it the way Android then does.
-        shadowOf(home).nextStartedActivityForResult?.intent?.let { asked ->
-            val id = asked.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
-            AppWidgetManager.getInstance(home).bindAppWidgetIdIfAllowed(id, info.provider)
-            shadowOf(home).receiveResult(asked, android.app.Activity.RESULT_OK, null)
-        }
-        idle(300)
-    }
-
-    private fun tiles() = app().config.tiles
-
-    @Test fun aNewWidgetSitsLeftAtItsOwnSizeReadyToResize() {
-        addFinch()
-        val tile = tiles().single()
-        assertEquals(3, tile.cols)
-        assertEquals(144, tile.height)
-        assertTrue(home.editing)
-        val d = home.resources.displayMetrics.density
-        val frame = home.shelf.frame(tile.id)!!
-        val clock = (home.topRows.parent as ViewGroup).getChildAt(0)
-        assertEquals("lines up with the clock", clock.paddingLeft, frame.left)
-        // Drag the corner: wider and shorter. Then far past every limit.
-        val at = IntArray(2).also(home.shelf::getLocationInWindow)
-        fun drag(toX: Float, toY: Float) {
-            touch(MotionEvent.ACTION_DOWN, at[0] + frame.right - 5f, at[1] + frame.bottom - 5f)
-            touch(MotionEvent.ACTION_MOVE, at[0] + toX, at[1] + toY)
-            touch(MotionEvent.ACTION_UP, at[0] + toX, at[1] + toY)
-            idle(100)
-        }
-        drag(home.shelf.width - 20 * d, frame.top + 90 * d)
-        assertEquals(6, tiles().single().cols)
-        assertTrue(tiles().single().height in 80..96)
-        val options = AppWidgetManager.getInstance(home).getAppWidgetOptions(tile.id)
-        assertEquals("the widget is told its exact size", (frame.width / d).toInt(), options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH))
-        assertEquals((frame.height / d).toInt(), options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT))
-        drag(5000f, 5000f)
-        assertTrue("stays in its space", frame.bottom <= home.shelf.height)
-        drag(-500f, -500f)
-        assertTrue(tiles().single().height >= 60)
-        assertEquals(1f, frame.scaleX)
-        assertEquals(emptySet<String>(), launched())
-    }
-
-    @Test fun removingAWidgetCanBeUndone() {
-        addFinch()
-        val tile = tiles().single()
-        button("Remove").performClick()
-        assertEquals(emptyList<Tile>(), tiles())
-        button("Undo").performClick()
-        assertEquals(listOf(tile), tiles())
-        assertNotNull(home.shelf.frame(tile.id))
-    }
-
-    private fun button(text: String): View {
-        fun all(v: View): List<View> = if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else listOf(v)
-        return all(root).first { it is android.widget.TextView && it.text.toString() == text && it.isShown }
-    }
-
-    @Test fun aWidgetWithoutRoomIsRefusedBeforeAsking() {
-        val d = home.resources.displayMetrics.density
-        addFinch(finch { minHeight = (700 * d).toInt(); minResizeHeight = minHeight })
-        assertEquals(emptyList<Tile>(), tiles())
-        assertEquals(null, shadowOf(home).nextStartedActivityForResult)
-        assertTrue(!home.editing)
-    }
-
-    @Test fun decliningAndroidsQuestionAddsNothing() {
-        val info = finch()
-        widgets().addInstalledProvider(info)
-        widgets().setAllowedToBindAppWidgets(false)
-        home.addWidget(info)
-        val asked = shadowOf(home).nextStartedActivityForResult
-        assertEquals(AppWidgetManager.ACTION_APPWIDGET_BIND, asked.intent.action)
-        shadowOf(home).receiveResult(asked.intent, android.app.Activity.RESULT_CANCELED, null)
-        assertEquals(emptyList<Tile>(), tiles())
-    }
-
-    @Test fun editingOnlyTouchesWidgets() {
-        addFinch()
-        home.topRows.getChildAt(0).performClick() // ends editing instead of opening the app
-        assertTrue(!home.editing)
-        assertEquals(emptySet<String>(), launched())
-        assertEquals(View.VISIBLE, home.searchButton.visibility)
-        assertEquals(View.VISIBLE, home.rail.visibility)
-        (home.topRows.parent as View).performLongClick()
-        assertTrue(home.editing)
-        assertTrue("a second widget can be added", button("Add widget").isShown)
-        controller.newIntent(Intent(Intent.ACTION_MAIN))
-        assertTrue(!home.editing)
-    }
-
-    @Test fun batteryShowsInTheDateLine() {
-        val sticky = Intent(Intent.ACTION_BATTERY_CHANGED).putExtra("level", 89).putExtra("scale", 100)
-        @Suppress("DEPRECATION") home.sendBroadcast(sticky)
-        idle(100)
-        assertTrue(((home.topRows.parent as ViewGroup).getChildAt(1) as android.widget.TextView).text.endsWith("· 89%"))
-    }
-
-    /** Draws tiles with stand-in contents that report the size they were given. */
-    @Test fun widgetScreens() {
-        listOf(30).forEach { fakeIcons(it, Icons.CALM) }
-        app().save(app().config.copy(pins = names.take(6).map(::key)))
-        use(Look())
-        val pane = home.topRows.parent as ViewGroup
-        val at = pane.indexOfChild(home.shelf)
-        val shelf = ShelfView(home, Style(home, Look())) { t ->
-            object : View(home) {
-                override fun onDraw(c: Canvas) {
-                    val p = Paint(1)
-                    c.drawColor(if (t.id == 1) 0xFF12235A.toInt() else 0xFF2E7D32.toInt())
-                    p.color = 0xFFFFCC99.toInt(); c.drawCircle(width * .5f, height * .62f, minOf(width, height) * .22f, p)
-                    p.color = -1; p.textSize = 34f
-                    c.drawText("${(width / 3)} x ${(height / 3)}", 24f, 50f, p)
-                }
-            }
-        }
-        shelf.setPadding(home.shelf.paddingLeft, home.shelf.paddingTop, home.shelf.paddingRight, home.shelf.paddingBottom)
-        val params = home.shelf.layoutParams
-        pane.removeViewAt(at)
-        pane.addView(shelf, at, params)
-        shelf.submit(listOf(Tile(1, "p", 3, 144), Tile(2, "p", 3, 144, mono = true, card = true, pad = true)), Align.LEFT)
-        shot("widgets")
-        shelf.editing = true
-        shelf.selected = 1
-        shot("widgets-edit")
-    }
-
-    @Test fun editBarScreen() {
-        addFinch()
-        shot("edit-bar")
-        val picker = Robolectric.buildActivity(WidgetPickerActivity::class.java).setup().get()
-        Thread.sleep(500)
-        idle(500)
-        shot("picker", picker.findViewById<ViewGroup>(android.R.id.content).getChildAt(0))
     }
 
     @Test fun everyBuiltInFontLoadsAndHasALicence() {

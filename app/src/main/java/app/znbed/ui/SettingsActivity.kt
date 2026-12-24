@@ -1,5 +1,6 @@
 package app.znbed.ui
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
@@ -7,12 +8,14 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -23,6 +26,7 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.znbed.R
 import app.znbed.ZnbedApp
+import app.znbed.data.City
 import app.znbed.data.FontChoice
 import app.znbed.data.Fonts
 import app.znbed.data.Icons
@@ -30,6 +34,8 @@ import app.znbed.data.Look
 import app.znbed.data.RailHeight
 import app.znbed.data.Spacing
 import app.znbed.data.TextSize
+import app.znbed.data.WeatherAt
+import app.znbed.data.WeatherPrefs
 import app.znbed.logic.topApps
 
 /**
@@ -44,6 +50,7 @@ class SettingsActivity : Activity() {
         FONT(R.string.font, TEXT, true),
         ICONS(R.string.icons, MAIN, true),
         LAYOUT(R.string.layout, MAIN, true),
+        WEATHER(R.string.weather, MAIN),
         APPS(R.string.apps, MAIN),
         HIDDEN(R.string.hidden_apps, APPS),
         ABOUT(R.string.about, MAIN),
@@ -71,7 +78,7 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        page = Page.entries.find { it.name == state?.getString("page") } ?: Page.MAIN
+        page = Page.entries.find { it.name == (state?.getString(PAGE) ?: intent.getStringExtra(PAGE)) } ?: Page.MAIN
         preview = column()
         previewLetters = label(14f, "★\nA\nB\nC\n·\nZ").apply { gravity = Gravity.CENTER }
         previewBox = FrameLayout(this).apply {
@@ -123,7 +130,7 @@ class SettingsActivity : Activity() {
 
     override fun onSaveInstanceState(out: Bundle) {
         super.onSaveInstanceState(out)
-        out.putString("page", page.name)
+        out.putString(PAGE, page.name)
     }
 
     private fun up() = page.parent?.let(::show) ?: finish()
@@ -145,6 +152,7 @@ class SettingsActivity : Activity() {
             Page.FONT -> buildFonts()
             Page.ICONS -> buildIcons()
             Page.LAYOUT -> buildLayout()
+            Page.WEATHER -> buildWeather()
             Page.APPS -> buildApps()
             Page.HIDDEN -> buildHidden()
             Page.ABOUT -> buildAbout()
@@ -165,6 +173,7 @@ class SettingsActivity : Activity() {
         row(Page.ICONS, iconName())
         row(Page.LAYOUT, getString(R.string.layout_is, getString(spacings[look.spacing.ordinal]),
             getString(if (look.railLeft) R.string.left else R.string.right).lowercase()))
+        row(Page.WEATHER, weatherName())
         row(getString(R.string.widgets), getString(R.string.widgets_hint)) {
             startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EDIT, true))
             finish()
@@ -209,6 +218,67 @@ class SettingsActivity : Activity() {
             { if (look.battery) 1 else 0 }) { set(look.copy(battery = it == 1)) }
         segments(R.string.vibration, listOf(R.string.off, R.string.on),
             { if (look.haptics) 1 else 0 }) { set(look.copy(haptics = it == 1)) }
+    }
+
+    private fun buildWeather() {
+        note(R.string.weather_note)
+        if (weather.at == WeatherAt.CITY) row(getString(R.string.city), weather.city) { askCity() }
+        segments(R.string.show, listOf(R.string.off, R.string.my_area, R.string.city), { weather.at.ordinal }) {
+            when (WeatherAt.entries[it]) {
+                WeatherAt.OFF -> setWeather(weather.copy(at = WeatherAt.OFF))
+                WeatherAt.HERE -> if (app.weather.mayLocate()) setWeather(weather.copy(at = WeatherAt.HERE))
+                    else requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), LOCATE)
+                WeatherAt.CITY -> if (weather.city.isEmpty()) askCity() else setWeather(weather.copy(at = WeatherAt.CITY))
+            }
+        }
+        segments(R.string.units, listOf(R.string.celsius, R.string.fahrenheit), { if (weather.fahrenheit) 1 else 0 }) {
+            setWeather(weather.copy(fahrenheit = it == 1))
+        }
+    }
+
+    private val weather get() = app.config.weather
+
+    private fun weatherName() = when (weather.at) {
+        WeatherAt.OFF -> getString(R.string.off)
+        WeatherAt.HERE -> getString(R.string.my_area)
+        WeatherAt.CITY -> weather.city
+    }
+
+    internal fun setWeather(next: WeatherPrefs) {
+        app.save(app.config.copy(weather = next))
+        show(Page.WEATHER)
+    }
+
+    override fun onRequestPermissionsResult(request: Int, names: Array<out String>, results: IntArray) {
+        if (request != LOCATE || results.isEmpty()) return // interrupted: nothing was decided
+        if (app.weather.mayLocate()) setWeather(weather.copy(at = WeatherAt.HERE))
+        else Toast.makeText(this, R.string.location_denied, Toast.LENGTH_LONG).show()
+    }
+
+    private fun askCity() {
+        val field = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            isSingleLine = true
+            setHint(R.string.city)
+        }
+        val box = FrameLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field) }
+        AlertDialog.Builder(this).setTitle(R.string.city).setView(box).setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.search) { _, _ ->
+                val name = field.text.toString().trim()
+                if (name.isNotEmpty()) app.weather.search(name) { found -> if (!isDestroyed) chooseCity(found) }
+            }.show()
+        field.requestFocus()
+    }
+
+    private fun chooseCity(found: List<City>?) {
+        if (found.isNullOrEmpty()) {
+            Toast.makeText(this, if (found == null) R.string.city_offline else R.string.city_unknown, Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle(R.string.city)
+            .setItems(found.map { "${it.name}, ${it.area}".trim(',', ' ') }.toTypedArray()) { _, i ->
+                setWeather(weather.copy(at = WeatherAt.CITY, city = found[i].name, lat = found[i].lat, lon = found[i].lon))
+            }.setNegativeButton(R.string.cancel, null).show()
     }
 
     private fun buildApps() {
@@ -415,8 +485,10 @@ class SettingsActivity : Activity() {
         })
     }
 
-    private companion object {
-        const val PICK_FONT = 1
-        const val FAINT = 0xB3FFFFFF.toInt()
+    companion object {
+        const val PAGE = "page"
+        private const val PICK_FONT = 1
+        private const val LOCATE = 2
+        private const val FAINT = 0xB3FFFFFF.toInt()
     }
 }

@@ -8,8 +8,8 @@ android {
         applicationId = "app.znbed"
         minSdk = 31
         targetSdk = 37
-        versionCode = 5
-        versionName = "0.5"
+        versionCode = 6
+        versionName = "0.6"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
@@ -25,7 +25,10 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.maxParallelForks = 3 } // one per screen test class
+    }
 }
 
 dependencies {

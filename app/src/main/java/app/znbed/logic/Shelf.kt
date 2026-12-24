@@ -4,6 +4,9 @@ const val SHELF_COLUMNS = 6
 
 enum class Align { LEFT, CENTER, RIGHT }
 
+/** znbed's own weather widget. Android numbers other apps' widgets from 1. */
+const val WEATHER_ID = -1
+
 /** One widget on home. Width in columns, height in dp. The rest is how its frame looks. */
 data class Tile(
     val id: Int,

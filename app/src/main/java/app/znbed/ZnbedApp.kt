@@ -6,6 +6,7 @@ import app.znbed.data.AppSource
 import app.znbed.data.Config
 import app.znbed.data.ConfigStore
 import app.znbed.data.IconStore
+import app.znbed.data.WeatherSource
 import app.znbed.data.Widgets
 import app.znbed.logic.AppEntry
 import java.io.IOException
@@ -17,6 +18,7 @@ class ZnbedApp : Application() {
     val io: ExecutorService = Executors.newSingleThreadExecutor()
     val source by lazy { AppSource(this, io) }
     private val store by lazy { ConfigStore(filesDir) }
+    val weather by lazy { WeatherSource(this) }
     val widgets by lazy { Widgets(this) }
     private var icons: IconStore? = null
 

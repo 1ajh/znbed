@@ -13,9 +13,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Rect
+import android.net.ConnectivityManager
+import android.net.Network
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import android.text.Editable
@@ -44,9 +48,13 @@ import app.znbed.R
 import app.znbed.ZnbedApp
 import app.znbed.data.Config
 import app.znbed.data.IconStore
+import app.znbed.data.WeatherAt
 import app.znbed.logic.Align
 import app.znbed.logic.AppEntry
+import app.znbed.logic.Limits
 import app.znbed.logic.MAX_PINS
+import app.znbed.logic.SHELF_COLUMNS
+import app.znbed.logic.WEATHER_ID
 import app.znbed.logic.Tile
 import app.znbed.logic.fitTile
 import app.znbed.logic.pickAuto
@@ -88,6 +96,9 @@ class HomeActivity : Activity(), AppActions {
     private lateinit var undoText: TextView
     private lateinit var editBar: LinearLayout
     private lateinit var dateLine: TextClock
+    lateinit var weatherLine: TextView
+        private set
+    private var weatherTile: WeatherView? = null
     lateinit var shelf: ShelfView
         private set
     var editing = false
@@ -117,6 +128,7 @@ class HomeActivity : Activity(), AppActions {
         icons = app.iconsAt(style.icon, style.look.icons)
         mode = Mode.HOME
         editing = false
+        weatherTile = null
         setContentView(build())
         render()
         // After the first frame, lay the list out invisibly so the first rail slide is already smooth.
@@ -135,6 +147,11 @@ class HomeActivity : Activity(), AppActions {
         if (style.look != config.look) rebuild() else render()
         app.widgets.start()
         if (style.look.battery) registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        // Also fires right away if there is a connection, so this is the first refresh too.
+        if (config.weather.at != WeatherAt.OFF) {
+            getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(online, Handler(Looper.getMainLooper()))
+            listening = true
+        }
         app.source.onPackagesChanged = ::refresh
         app.source.start()
         refresh()
@@ -145,6 +162,8 @@ class HomeActivity : Activity(), AppActions {
     override fun onStop() {
         app.source.stop()
         app.widgets.stop()
+        if (listening) getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(online)
+        listening = false
         if (style.look.battery) unregisterReceiver(battery)
         hideUndo()
         show(Mode.HOME) // coming back always lands on the same view
@@ -172,7 +191,34 @@ class HomeActivity : Activity(), AppActions {
             val format = "$DATE '· ${level * 100 / scale}%'"
             dateLine.format12Hour = format
             dateLine.format24Hour = format
+            refreshWeather() // a cheap moment to notice that an hour has passed
         }
+    }
+
+    private var listening = false
+    private val online = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = refreshWeather()
+    }
+
+    private fun refreshWeather() {
+        renderWeather()
+        app.weather.refresh(config.weather) { if (!isDestroyed) renderWeather() }
+    }
+
+    private fun renderWeather() {
+        val prefs = config.weather
+        val now = app.weather.now()
+        val w = app.weather.current(prefs)
+        val hint = getString(when {
+            prefs.at == WeatherAt.OFF -> R.string.weather_setup
+            prefs.at == WeatherAt.HERE && !app.weather.mayLocate() -> R.string.weather_no_location
+            else -> R.string.weather_waiting
+        })
+        // The widget already says it.
+        weatherLine.visibility = if (prefs.at == WeatherAt.OFF || config.tiles.any { it.id == WEATHER_ID }) View.GONE else View.VISIBLE
+        weatherLine.text = w?.let { weatherLine(this, it, now, prefs.fahrenheit) } ?: hint
+        weatherLine.setTextColor(if (w == null) style.faint else -1)
+        weatherTile?.show(w, now, prefs.fahrenheit, hint)
     }
 
     @Deprecated("Used on Android 12 only")
@@ -236,6 +282,7 @@ class HomeActivity : Activity(), AppActions {
         renderTop()
         renderList()
         shelf.submit(config.tiles, config.tileAlign)
+        renderWeather()
     }
 
     private fun renderTop() {
@@ -332,8 +379,8 @@ class HomeActivity : Activity(), AppActions {
         row.app?.let { showAppMenu(row, it.key, it.key in config.pins, app.source, this) }
     }
 
-    private fun openSettings() {
-        if (!rail.blocksTaps) startActivity(Intent(this, SettingsActivity::class.java))
+    private fun openSettings(page: SettingsActivity.Page = SettingsActivity.Page.MAIN) {
+        if (!rail.blocksTaps) startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.PAGE, page.name))
     }
 
     override fun togglePin(key: String) {
@@ -493,6 +540,19 @@ class HomeActivity : Activity(), AppActions {
         }
     }
 
+    internal fun addWeather() {
+        if (config.tiles.none { it.id == WEATHER_ID }) {
+            val tile = fitTile(Tile(WEATHER_ID, "znbed", SHELF_COLUMNS, 112, round = false), { config.tiles + it }, WEATHER_LIMITS, shelf.roomDp, ShelfView.GAP)
+            if (tile == null) {
+                Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
+                return
+            }
+            app.save(config.copy(tiles = config.tiles + tile))
+            render()
+        }
+        edit(WEATHER_ID)
+    }
+
     private fun setUpWidget() {
         val info = pending ?: return
         if (!app.widgets.mustConfigure(info) || !app.widgets.configure(this, pendingId, CONFIGURE)) finishAdding(true)
@@ -517,6 +577,7 @@ class HomeActivity : Activity(), AppActions {
         val ok = result == RESULT_OK
         when (request) {
             PICK -> {
+                if (ok && data?.hasExtra(WidgetPickerActivity.WEATHER) == true) return addWeather()
                 @Suppress("DEPRECATION") val provider = data?.getParcelableExtra<ComponentName>(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER)
                 @Suppress("DEPRECATION") val user = data?.getParcelableExtra<UserHandle>(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE)
                 if (!ok || provider == null || user == null) return
@@ -585,10 +646,16 @@ class HomeActivity : Activity(), AppActions {
             setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
         }
         topRows = rows
-        shelf = ShelfView(context, style) { app.widgets.view(this@HomeActivity, it) }.apply {
+        shelf = ShelfView(context, style) {
+            if (it.id == WEATHER_ID) WeatherView(this@HomeActivity, style).also { v ->
+                weatherTile = v
+                v.setOnClickListener { if (!rail.blocksTaps) openSettings(SettingsActivity.Page.WEATHER) }
+                renderWeather()
+            } else app.widgets.view(this@HomeActivity, it)
+        }.apply {
             setPadding(style.left, dp(12), style.right, dp(12))
-            limits = { app.widgets.limits(app.widgets.info(it.id), widthDp, ShelfView.GAP) }
-            onSize = { id, w, h -> app.widgets.resize(id, w, h) }
+            limits = { if (it.id == WEATHER_ID) WEATHER_LIMITS else app.widgets.limits(app.widgets.info(it.id), widthDp, ShelfView.GAP) }
+            onSize = { id, w, h -> if (id != WEATHER_ID) app.widgets.resize(id, w, h) }
             onHold = { id -> if (!rail.blocksTaps) edit(id) }
             onSelect = { renderEditBar() }
             onResized = { t -> app.save(config.copy(tiles = config.tiles.map { if (it.id == t.id) t else it })) }
@@ -609,6 +676,12 @@ class HomeActivity : Activity(), AppActions {
         addView(aligned(style.clock(style.look.text.clock, "h:mm", "HH:mm")), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
         dateLine = style.clock(15f, DATE, DATE)
         addView(aligned(dateLine))
+        weatherLine = style.text(15f).apply {
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setOnClickListener { if (!rail.blocksTaps) openSettings(SettingsActivity.Page.WEATHER) }
+        }
+        addView(aligned(weatherLine))
         addView(aligned(setHome))
         addView(filler, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(topRows, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -687,6 +760,7 @@ class HomeActivity : Activity(), AppActions {
         const val EDIT = "edit"
         private const val DATE = "EEE, MMM d"
         private const val PICK = 1
+        private val WEATHER_LIMITS = Limits(minCols = 2, minHeight = 48)
         private const val BIND = 2
         private const val CONFIGURE = 3
         private const val DAY_MS = 24 * 60 * 60 * 1000L

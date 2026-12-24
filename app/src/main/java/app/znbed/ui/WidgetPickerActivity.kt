@@ -110,11 +110,13 @@ class WidgetPickerActivity : Activity() {
         items = group?.widgets?.map { w ->
             Item(w.loadLabel(packageManager).orEmpty(), w.loadDescription(this)?.toString().orEmpty(),
                 { w.loadPreviewImage(this, 0) ?: w.loadIcon(this, 0) }) { pick(w) }
-        } ?: groups.map { g ->
+        } ?: (listOf(Item(getString(R.string.weather), getString(R.string.weather_own), { getDrawable(R.drawable.ic_z) }) {
+            setResult(RESULT_OK, Intent().putExtra(WEATHER, true))
+            finish()
+        }) + groups.map { g ->
             Item(g.name, resources.getQuantityString(R.plurals.widgets, g.widgets.size, g.widgets.size),
                 { g.widgets[0].loadIcon(this, 0) }) { show(g) }
-        }
-        if (items.isEmpty()) title.setText(R.string.no_widgets)
+        })
         list.adapter!!.notifyDataSetChanged()
         list.scrollToPosition(0)
     }
@@ -135,6 +137,10 @@ class WidgetPickerActivity : Activity() {
     private fun label(sp: Float) = TextView(this).apply {
         setTextColor(-1)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
+    }
+
+    companion object {
+        const val WEATHER = "weather"
     }
 
     private inner class Row(val box: LinearLayout, val art: ImageView, val name: TextView, val detail: TextView) : RecyclerView.ViewHolder(box)

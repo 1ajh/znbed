@@ -77,7 +77,6 @@
     <string name="widgets_hint">Or hold an empty part of home</string>
     <plurals name="widgets"><item quantity="one">%d widget</item><item quantity="other">%d widgets</item></plurals>
     <string name="add_widget">Add widget</string>
-    <string name="no_widgets">No widgets found</string>
     <string name="no_room">No room for that widget. Make another one smaller, or unpin an app.</string>
     <string name="widget_gone">This widget\'s app is gone. Hold to remove it.</string>
     <string name="widget_broken">This widget has a problem</string>
@@ -98,4 +97,30 @@
     <string name="narrower">Narrower</string>
     <string name="taller">Taller</string>
     <string name="shorter">Shorter</string>
+    <string name="weather">Weather</string>
+    <string name="weather_own">Made by znbed, in your font</string>
+    <string name="weather_setup">Tap to set up weather</string>
+    <string name="weather_waiting">Waiting for weather</string>
+    <string name="weather_no_location">Weather needs your location or a city</string>
+    <string name="weather_note">Weather by Open-Meteo.com. znbed asks only while home is open, and sends only your rough area (about 10 km) or the city you pick.</string>
+    <string name="my_area">My area</string>
+    <string name="city">City</string>
+    <string name="city_unknown">No place with that name</string>
+    <string name="city_offline">Couldn\'t search. Check your connection.</string>
+    <string name="location_denied">Without location, pick a city instead.</string>
+    <string name="units">Units</string>
+    <string name="celsius">°C</string>
+    <string name="fahrenheit">°F</string>
+    <string name="hours_ago">%d h ago</string>
+    <string name="sky_clear">Clear</string>
+    <string name="sky_mostly_clear">Mostly clear</string>
+    <string name="sky_partly">Partly cloudy</string>
+    <string name="sky_cloudy">Cloudy</string>
+    <string name="sky_fog">Fog</string>
+    <string name="sky_drizzle">Drizzle</string>
+    <string name="sky_rain">Rain</string>
+    <string name="sky_freezing">Freezing rain</string>
+    <string name="sky_snow">Snow</string>
+    <string name="sky_showers">Showers</string>
+    <string name="sky_storm">Thunderstorm</string>
 </resources>
