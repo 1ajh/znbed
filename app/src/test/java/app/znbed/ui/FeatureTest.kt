@@ -181,6 +181,24 @@ class FeatureTest : HomeTest() {
         assertTrue(app().config.note.startsWith("héllo xxx"))
     }
 
+    @Test fun aboutLinksToTheSourceAndShowsLibraryLicences() {
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        s.show(SettingsActivity.Page.ABOUT)
+        fun tap(text: String) {
+            val found = ArrayList<android.view.View>()
+            s.window.decorView.findViewsWithText(found, text, android.view.View.FIND_VIEWS_WITH_TEXT)
+            var v: android.view.View? = found.single()
+            while (v != null && !v.hasOnClickListeners()) v = v.parent as? android.view.View
+            v!!.performClick()
+            idle(50)
+        }
+        tap("Source code and licence")
+        assertEquals("https://github.com/1ajh/znbed", shadowOf(s).nextStartedActivity.dataString)
+        tap("Library licences")
+        assertTrue(org.robolectric.shadows.ShadowAlertDialog.getLatestDialog().isShowing)
+        assertTrue(s.assets.open("apache-2.0.txt").bufferedReader().readText().contains("Version 2.0, January 2004"))
+    }
+
     @Test fun shortcutNamesSurviveOddIds() {
         val user = Process.myUserHandle()
         for (id in listOf("a", "https://x.com/a#b/c", "with space#0")) {

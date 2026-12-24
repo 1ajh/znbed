@@ -448,7 +448,19 @@ class SettingsActivity : Activity() {
     private fun buildAbout() {
         note(getString(R.string.version, version()))
         note(R.string.privacy_note)
-        row(getString(R.string.font_licences), null) { showLicences() }
+        note(R.string.licence_note)
+        row(getString(R.string.source_and_licence), null) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE)))
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(this, SOURCE, Toast.LENGTH_LONG).show()
+            }
+        }
+        row(getString(R.string.font_licences), null) { showLicences(R.string.font_licences, Fonts.licences(this)) }
+        row(getString(R.string.library_licences), null) {
+            showLicences(R.string.library_licences, getString(R.string.library_note) + "\n\n" +
+                assets.open("apache-2.0.txt").bufferedReader().use { it.readText().trim() })
+        }
     }
 
     // --- what is set now ---
@@ -554,9 +566,9 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun showLicences() {
-        val text = label(12f, Fonts.licences(this)).apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
-        AlertDialog.Builder(this).setTitle(R.string.font_licences)
+    private fun showLicences(title: Int, licences: String) {
+        val text = label(12f, licences).apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
+        AlertDialog.Builder(this).setTitle(title)
             .setView(ScrollView(this).apply { addView(text) }).setPositiveButton(R.string.close, null).show()
     }
 
@@ -640,6 +652,7 @@ class SettingsActivity : Activity() {
 
     companion object {
         const val PAGE = "page"
+        private const val SOURCE = "https://github.com/1ajh/znbed"
         private const val PICK_FONT = 1
         private const val LOCATE = 2
         private const val CALENDAR = 3

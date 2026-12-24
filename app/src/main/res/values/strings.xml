@@ -43,6 +43,10 @@
     <string name="import_font">Import a font</string>
     <string name="import_failed">That file isn\'t a font znbed can use. Try a TTF or OTF file.</string>
     <string name="font_licences">Font licences</string>
+    <string name="library_licences">Library licences</string>
+    <string name="library_note">AndroidX libraries (The Android Open Source Project), and Kotlin and its coroutines library (JetBrains and contributors), are used under the licence below.</string>
+    <string name="source_and_licence">Source code and licence</string>
+    <string name="licence_note">© 2026 1ajh. Free for noncommercial use. If you share your own version, make its source public too and credit znbed.</string>
     <string name="close">Close</string>
     <string name="letters_height">Letter height</string>
     <string name="high">High</string>

@@ -44,8 +44,20 @@ Changing keys means uninstalling the old build first, so save a backup in znbed'
 
 The tests also draw every screen to `app/build/screens/`.
 
-## Licences and credits
+## Licence
+
+You can use, change and share znbed under the [znbed Noncommercial Share-Source License](LICENSE.md). In short:
+
+- **Noncommercial only.** No selling it, no ads in it, no using its code in a paid product.
+- **Share the source.** If you share a fork, or anything that uses znbed's code, its full source must be public under the same licence.
+- **Give credit.** Name znbed and 1ajh, link to this page, and say if you changed something.
+
+Changes you keep to yourself don't have to be published. Because of the noncommercial rule this is "source available", not open source in the usual sense. Want to do something it doesn't allow? Open an issue and ask.
+
+By sending a pull request you agree that your changes are shared under the same licence.
+
+## Credits
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) (free for non-commercial use). znbed sends it only a position rounded to about 10 km, or the city you pick.
 
-The bundled fonts are under the SIL Open Font License; each one's text is beside it in `app/src/main/assets/fonts`.
+The bundled fonts are under the SIL Open Font License; each one's text is beside it in `app/src/main/assets/fonts`. AndroidX and Kotlin are under the [Apache License 2.0](app/src/main/assets/apache-2.0.txt).

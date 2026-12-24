@@ -1,5 +1,10 @@
 # Changes
 
+## 0.9.1
+
+- znbed has a licence: free for noncommercial use, and shared versions must publish their source and give credit
+- Settings > About links to the source and shows the licences of the libraries znbed uses
+
 ## 0.9
 
 - Widget stacks: put widgets in one place and swipe sideways between them
