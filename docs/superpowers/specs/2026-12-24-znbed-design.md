@@ -59,6 +59,14 @@ Based on your current setup: black background, large clock, six apps, letters on
 - Settings is a short menu with a page per topic, controls in thumb reach, and the preview on pages that change the look.
 - The settings button sits under the last letter, in line with search. Letter height is normal or high.
 
+### Changes in version 0.5
+
+- App widgets: tiles flow left to right and wrap on the 6-column grid, so they can't overlap. If space gets short they lose height down to their own minimum; the last row is left out rather than scaled.
+- Hold empty space (or Settings > Widgets) to edit. A corner handle resizes; a bar at the bottom moves, styles and removes, with Undo.
+- Styles: black and white, dark background, rounded corners, space inside, use for all. Alignment is one setting for all widgets: left, center or right.
+- The date line shows the battery level.
+- Not done yet: stacks, dragging to reorder, borders, opacity and labels.
+
 ## Widgets
 
 ### Adapt, never scale

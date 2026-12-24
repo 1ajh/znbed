@@ -72,4 +72,30 @@
     <string name="version">Version %s</string>
     <string name="back">Back</string>
     <string name="show">Show</string>
+    <string name="battery">Battery</string>
+    <string name="widgets">Widgets</string>
+    <string name="widgets_hint">Or hold an empty part of home</string>
+    <plurals name="widgets"><item quantity="one">%d widget</item><item quantity="other">%d widgets</item></plurals>
+    <string name="add_widget">Add widget</string>
+    <string name="no_widgets">No widgets found</string>
+    <string name="no_room">No room for that widget. Make another one smaller, or unpin an app.</string>
+    <string name="widget_gone">This widget\'s app is gone. Hold to remove it.</string>
+    <string name="widget_broken">This widget has a problem</string>
+    <string name="widget_removed">Removed widget</string>
+    <string name="remove">Remove</string>
+    <string name="done">Done</string>
+    <string name="edit">Edit</string>
+    <string name="center">Center</string>
+    <string name="align_is">Widgets line up: %s</string>
+    <string name="move_back">Move earlier</string>
+    <string name="move_on">Move later</string>
+    <string name="mono">Black and white</string>
+    <string name="card">Dark background</string>
+    <string name="round">Rounded corners</string>
+    <string name="padding">Space inside</string>
+    <string name="use_for_all">Use for all</string>
+    <string name="wider">Wider</string>
+    <string name="narrower">Narrower</string>
+    <string name="taller">Taller</string>
+    <string name="shorter">Shorter</string>
 </resources>

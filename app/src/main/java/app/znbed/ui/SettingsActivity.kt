@@ -165,6 +165,10 @@ class SettingsActivity : Activity() {
         row(Page.ICONS, iconName())
         row(Page.LAYOUT, getString(R.string.layout_is, getString(spacings[look.spacing.ordinal]),
             getString(if (look.railLeft) R.string.left else R.string.right).lowercase()))
+        row(getString(R.string.widgets), getString(R.string.widgets_hint)) {
+            startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EDIT, true))
+            finish()
+        }
         row(Page.APPS, getString(R.string.hidden_count, hiddenKeys().size))
         row(Page.ABOUT, getString(R.string.version, version()))
     }
@@ -201,6 +205,8 @@ class SettingsActivity : Activity() {
             { if (look.railLeft) 0 else 1 }) { set(look.copy(railLeft = it == 0)) }
         segments(R.string.letters_height, listOf(R.string.normal, R.string.high),
             { look.railHeight.ordinal }) { set(look.copy(railHeight = RailHeight.entries[it])) }
+        segments(R.string.battery, listOf(R.string.off, R.string.on),
+            { if (look.battery) 1 else 0 }) { set(look.copy(battery = it == 1)) }
         segments(R.string.vibration, listOf(R.string.off, R.string.on),
             { if (look.haptics) 1 else 0 }) { set(look.copy(haptics = it == 1)) }
     }

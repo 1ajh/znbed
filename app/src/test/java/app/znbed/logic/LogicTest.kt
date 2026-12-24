@@ -1,6 +1,7 @@
 package app.znbed.logic
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LogicTest {
@@ -76,5 +77,41 @@ class LogicTest {
         assertEquals(740f * 0.56f, full.row * 26, 0.01f)
         assertEquals(26f, railBox(740f, 5, 26f, 72f).row, 0f)
         assertEquals(0f, railBox(100f, 26, 26f, 72f).top, 0f)
+    }
+
+    /** Any mix of tiles, in any room: never overlapping, never outside, never below a widget's minimum. */
+    @Test fun tilesNeverOverlapOrOverflow() {
+        val random = kotlin.random.Random(7)
+        repeat(2000) {
+            val tiles = List(random.nextInt(1, 7)) { i -> Tile(i, "p", random.nextInt(1, 7), random.nextInt(40, 300)) }
+            val least = tiles.associate { it.id to random.nextInt(40, 200) }
+            val room = random.nextInt(0, 500).toFloat()
+            val boxes = placeTiles(tiles, 292f, room, 8f, Align.entries.random(random)) { least.getValue(it.id) }
+            boxes.forEach { (id, b) ->
+                assertTrue(b.x >= -0.01f && b.y >= 0 && b.x + b.w <= 292.01f && b.y + b.h <= room + 0.01f)
+                assertTrue(b.h >= minOf(least.getValue(id), tiles[id].height) - 0.01f)
+            }
+            boxes.values.toList().let { l ->
+                for (i in l.indices) for (j in 0 until i) {
+                    val a = l[i]; val b = l[j]
+                    assertTrue(a.x >= b.x + b.w - 0.01f || b.x >= a.x + a.w - 0.01f || a.y >= b.y + b.h - 0.01f || b.y >= a.y + a.h - 0.01f)
+                }
+            }
+        }
+    }
+
+    @Test fun tilesSitLeftSideBySideAndKeepTheirSizeWhenThereIsRoom() {
+        val boxes = placeTiles(listOf(Tile(1, "p", 3, 144), Tile(2, "p", 3, 80), Tile(3, "p", 2, 40)), 292f, 400f, 8f, Align.LEFT) { 40 }
+        assertEquals(Box(0f, 0f, 142f, 144f), boxes[1])
+        assertEquals(Box(150f, 0f, 142f, 80f), boxes[2])
+        assertEquals(0f, boxes.getValue(3).x, 0f)
+        assertEquals(152f, boxes.getValue(3).y, 0f)
+    }
+
+    @Test fun aTileThatCannotFitIsRefused() {
+        val old = Tile(1, "p", 6, 150)
+        val limits = Limits(minHeight = 60)
+        assertEquals(92, fitTile(Tile(2, "p", 6, 144), { listOf(old, it) }, limits, 250f, 8f)!!.height)
+        assertEquals(null, fitTile(Tile(2, "p", 6, 144), { listOf(old, it) }, limits, 200f, 8f))
     }
 }

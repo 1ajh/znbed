@@ -4,10 +4,19 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.role.RoleManager
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Rect
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.UserHandle
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -25,7 +34,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.Space
+import android.widget.TextClock
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
@@ -35,8 +44,11 @@ import app.znbed.R
 import app.znbed.ZnbedApp
 import app.znbed.data.Config
 import app.znbed.data.IconStore
+import app.znbed.logic.Align
 import app.znbed.logic.AppEntry
 import app.znbed.logic.MAX_PINS
+import app.znbed.logic.Tile
+import app.znbed.logic.fitTile
 import app.znbed.logic.pickAuto
 import app.znbed.logic.plusLaunch
 import app.znbed.logic.search
@@ -74,6 +86,15 @@ class HomeActivity : Activity(), AppActions {
     private lateinit var setHome: TextView
     private lateinit var undoBar: LinearLayout
     private lateinit var undoText: TextView
+    private lateinit var editBar: LinearLayout
+    private lateinit var dateLine: TextClock
+    lateinit var shelf: ShelfView
+        private set
+    var editing = false
+        private set
+    private var editWhenReady = false
+    private var pending: AppWidgetProviderInfo? = null
+    private var pendingId = 0
 
     private var visible: List<AppEntry> = emptyList() // renamed, without hidden apps, in list order
     private var defaults: List<String> = emptyList()
@@ -83,6 +104,7 @@ class HomeActivity : Activity(), AppActions {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        app.widgets.keepOnly(config.tiles.mapTo(HashSet()) { it.id })
         rebuild()
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { show(Mode.HOME) }
@@ -94,6 +116,7 @@ class HomeActivity : Activity(), AppActions {
         style = Style(this, config.look)
         icons = app.iconsAt(style.icon, style.look.icons)
         mode = Mode.HOME
+        editing = false
         setContentView(build())
         render()
         // After the first frame, lay the list out invisibly so the first rail slide is already smooth.
@@ -110,6 +133,8 @@ class HomeActivity : Activity(), AppActions {
     override fun onStart() {
         super.onStart()
         if (style.look != config.look) rebuild() else render()
+        app.widgets.start()
+        if (style.look.battery) registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         app.source.onPackagesChanged = ::refresh
         app.source.start()
         refresh()
@@ -119,6 +144,8 @@ class HomeActivity : Activity(), AppActions {
 
     override fun onStop() {
         app.source.stop()
+        app.widgets.stop()
+        if (style.look.battery) unregisterReceiver(battery)
         hideUndo()
         show(Mode.HOME) // coming back always lands on the same view
         super.onStop()
@@ -127,6 +154,25 @@ class HomeActivity : Activity(), AppActions {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         show(Mode.HOME)
+        editWhenReady = intent.getBooleanExtra(EDIT, false)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (editWhenReady) edit(null)
+        editWhenReady = false
+    }
+
+    /** Arrives with the current level straight away, then only when it changes. */
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+            val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            if (level < 0 || scale <= 0) return
+            val format = "$DATE '· ${level * 100 / scale}%'"
+            dateLine.format12Hour = format
+            dateLine.format24Hour = format
+        }
     }
 
     @Deprecated("Used on Android 12 only")
@@ -163,7 +209,7 @@ class HomeActivity : Activity(), AppActions {
         undoText.text = message
         undoBar.visibility = View.VISIBLE
         undo = {
-            app.save(config.copy(pins = before.pins, hidden = before.hidden, names = before.names))
+            app.save(config.copy(pins = before.pins, hidden = before.hidden, names = before.names, tiles = before.tiles))
             render()
         }
         undoBar.removeCallbacks(hideUndoLater)
@@ -178,6 +224,8 @@ class HomeActivity : Activity(), AppActions {
     private fun hideUndo() {
         undo = null
         undoBar.visibility = View.GONE
+        // A removed widget is only let go once it can't be undone any more.
+        app.widgets.keepOnly(config.tiles.mapTo(HashSet()) { it.id } + pendingId)
     }
 
     private fun render() {
@@ -187,6 +235,7 @@ class HomeActivity : Activity(), AppActions {
         rail.letters = listOf(HOME_LETTER) + visible.map { sectionOf(it.label) }.distinct()
         renderTop()
         renderList()
+        shelf.submit(config.tiles, config.tileAlign)
     }
 
     private fun renderTop() {
@@ -217,6 +266,7 @@ class HomeActivity : Activity(), AppActions {
             query.text.clear()
             query.clearFocus()
         }
+        if (editing) stopEditing()
         val changed = mode != next
         mode = next
         listPane.accessibilityPaneTitle = getString(if (next == Mode.SEARCH) R.string.search else R.string.all_apps)
@@ -260,6 +310,7 @@ class HomeActivity : Activity(), AppActions {
     // --- actions ---
 
     private fun open(row: AppRow) {
+        if (editing) return stopEditing()
         if (rail.blocksTaps) return
         row.app?.let { open(it.key, Rect().also(row::getGlobalVisibleRect)) }
     }
@@ -275,7 +326,7 @@ class HomeActivity : Activity(), AppActions {
     }
 
     private fun menu(row: AppRow) {
-        if (rail.blocksTaps) return
+        if (rail.blocksTaps || editing) return
         // The rest of this touch belongs to the menu; it must not turn into a swipe.
         row.parent.requestDisallowInterceptTouchEvent(true)
         row.app?.let { showAppMenu(row, it.key, it.key in config.pins, app.source, this) }
@@ -332,6 +383,151 @@ class HomeActivity : Activity(), AppActions {
         }
     }
 
+    // --- widgets ---
+
+    private fun edit(id: Int?) {
+        if (mode != Mode.HOME) return
+        hideUndo()
+        editing = true
+        shelf.editing = true
+        shelf.selected = id
+        renderEditBar()
+    }
+
+    private fun stopEditing() {
+        editing = false
+        shelf.editing = false
+        shelf.selected = null
+        renderEditBar()
+    }
+
+    /** While editing, only the widgets and this bar do anything. */
+    private fun renderEditBar() {
+        val shown = if (editing) View.INVISIBLE else View.VISIBLE
+        searchButton.visibility = shown
+        rail.visibility = if (mode == Mode.SEARCH) View.GONE else shown
+        settingsButton.visibility = if (mode == Mode.HOME) shown else View.GONE
+        topRows.alpha = if (editing) 0.3f else 1f
+        editBar.visibility = if (editing) View.VISIBLE else View.GONE
+        editBar.removeAllViews()
+        if (!editing) return
+        val tile = config.tiles.find { it.id == shelf.selected }
+        fun button(text: String, weight: Float = 1f, name: String = text, action: () -> Unit) = editBar.addView(style.text(15f).apply {
+            this.text = text
+            contentDescription = name
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding(dp(6), 0, dp(6), 0)
+            setAutoSizeTextTypeUniformWithConfiguration(9, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            background = Style.rounded(context, 0xFF303030.toInt(), 24)
+            Style.touchable(this)
+            setOnClickListener { action() }
+        }, LinearLayout.LayoutParams(0, MATCH_PARENT, weight).apply { setMargins(dp(3), 0, dp(3), 0) })
+        if (tile == null) {
+            button(getString(R.string.add_widget), 2f) { startActivityForResult(Intent(this, WidgetPickerActivity::class.java), PICK) }
+            if (config.tiles.isNotEmpty()) {
+                val side = getString(listOf(R.string.left, R.string.center, R.string.right)[config.tileAlign.ordinal])
+                button(side, 1f, getString(R.string.align_is, side)) {
+                    app.save(config.copy(tileAlign = Align.entries[(config.tileAlign.ordinal + 1) % Align.entries.size]))
+                    shelf.submit(config.tiles, config.tileAlign)
+                    renderEditBar()
+                }
+            }
+        } else {
+            val at = config.tiles.indexOf(tile)
+            if (at > 0) button("‹", 0.6f, getString(R.string.move_back)) { move(at, at - 1) }
+            if (at < config.tiles.lastIndex) button("›", 0.6f, getString(R.string.move_on)) { move(at, at + 1) }
+            button(getString(R.string.style)) { styleTile(tile) }
+            button(getString(R.string.remove)) {
+                stopEditing()
+                change(config.copy(tiles = config.tiles - tile), getString(R.string.widget_removed))
+            }
+        }
+        button(getString(R.string.done)) { stopEditing() }
+    }
+
+    private fun move(from: Int, to: Int) {
+        app.save(config.copy(tiles = config.tiles.toMutableList().apply { add(to, removeAt(from)) }))
+        shelf.submit(config.tiles, config.tileAlign)
+        renderEditBar()
+    }
+
+    private fun styleTile(tile: Tile) {
+        val names = arrayOf(R.string.mono, R.string.card, R.string.round, R.string.padding).map(::getString).toTypedArray()
+        val on = booleanArrayOf(tile.mono, tile.card, tile.round, tile.pad)
+        fun apply(all: Boolean) {
+            app.save(config.copy(tiles = config.tiles.map {
+                if (all || it.id == tile.id) it.copy(mono = on[0], card = on[1], round = on[2], pad = on[3]) else it
+            }))
+            shelf.submit(config.tiles, config.tileAlign)
+            renderEditBar()
+        }
+        AlertDialog.Builder(this).setTitle(R.string.style)
+            .setMultiChoiceItems(names, on) { _, i, now -> on[i] = now; apply(false) }
+            .setPositiveButton(R.string.done, null)
+            .apply { if (config.tiles.size > 1) setNeutralButton(R.string.use_for_all) { _, _ -> apply(true) } }
+            .show()
+    }
+
+    /** The new tile at a size home has room for, or null. */
+    private fun fit(id: Int, info: AppWidgetProviderInfo): Tile? {
+        val width = shelf.widthDp
+        val (cols, height) = app.widgets.startSize(info, width, ShelfView.GAP)
+        val tile = Tile(id, info.provider.flattenToString(), cols, height)
+        return fitTile(tile, { config.tiles + it }, app.widgets.limits(info, width, ShelfView.GAP), shelf.roomDp, ShelfView.GAP)
+    }
+
+    internal fun addWidget(info: AppWidgetProviderInfo) {
+        // Find out before Android asks you anything.
+        if (fit(0, info) == null) {
+            Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
+            return
+        }
+        pending = info
+        pendingId = app.widgets.allocate()
+        if (app.widgets.bind(pendingId, info)) setUpWidget() else try {
+            startActivityForResult(app.widgets.bindRequest(pendingId, info), BIND)
+        } catch (e: ActivityNotFoundException) {
+            Log.w("znbed", "This phone can't add widgets", e)
+            finishAdding(false)
+        }
+    }
+
+    private fun setUpWidget() {
+        val info = pending ?: return
+        if (!app.widgets.mustConfigure(info) || !app.widgets.configure(this, pendingId, CONFIGURE)) finishAdding(true)
+    }
+
+    private fun finishAdding(ok: Boolean) {
+        val id = pendingId
+        val tile = pending?.takeIf { ok }?.let { fit(id, it) }
+        pending = null
+        pendingId = 0
+        if (tile == null) {
+            app.widgets.keepOnly(config.tiles.mapTo(HashSet()) { it.id })
+            return
+        }
+        app.save(config.copy(tiles = config.tiles + tile))
+        render()
+        edit(id) // ready to resize
+    }
+
+    @Deprecated("The replacement needs another library")
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        val ok = result == RESULT_OK
+        when (request) {
+            PICK -> {
+                @Suppress("DEPRECATION") val provider = data?.getParcelableExtra<ComponentName>(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER)
+                @Suppress("DEPRECATION") val user = data?.getParcelableExtra<UserHandle>(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE)
+                if (!ok || provider == null || user == null) return
+                AppWidgetManager.getInstance(this).getInstalledProvidersForPackage(provider.packageName, user)
+                    .find { it.provider == provider }?.let(::addWidget)
+            }
+            BIND -> if (ok) setUpWidget() else finishAdding(false)
+            CONFIGURE -> finishAdding(ok)
+        }
+    }
+
     // --- views ---
 
     private fun build(): View = HomeRoot(this).apply {
@@ -350,7 +546,9 @@ class HomeActivity : Activity(), AppActions {
             setOnClickListener { openSettings() }
         }
 
-        swipesEnabled = { mode == Mode.HOME }
+        swipesEnabled = { mode == Mode.HOME && !editing }
+        scrollsAt = { x, y -> mode == Mode.HOME && shelf.scrollsAt(x, y) }
+        editBar = LinearLayout(context).apply { visibility = View.GONE; isBaselineAligned = false }
         onSwipeUp = { show(Mode.SEARCH) }
         onSwipeDown = ::openNotifications
         addView(homePane, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -362,6 +560,7 @@ class HomeActivity : Activity(), AppActions {
             val edge = dp(LetterRailView.CENTER_DP - BAR_DP / 2)
             setMargins(edge, 0, edge, dp(BAR_GAP_DP))
         })
+        addView(editBar, FrameLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP), Gravity.BOTTOM).apply { setMargins(dp(12), 0, dp(12), dp(BAR_GAP_DP)) })
         // Covers the search bar, never the rail or an app.
         addView(undoBar, FrameLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP), Gravity.BOTTOM).apply {
             setMargins(style.left, 0, style.right, dp(BAR_GAP_DP))
@@ -386,7 +585,15 @@ class HomeActivity : Activity(), AppActions {
             setOnClickListener { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
         }
         topRows = rows
-        filler = Space(context) // widgets go here
+        shelf = ShelfView(context, style) { app.widgets.view(this@HomeActivity, it) }.apply {
+            setPadding(style.left, dp(12), style.right, dp(12))
+            limits = { app.widgets.limits(app.widgets.info(it.id), widthDp, ShelfView.GAP) }
+            onSize = { id, w, h -> app.widgets.resize(id, w, h) }
+            onHold = { id -> if (!rail.blocksTaps) edit(id) }
+            onSelect = { renderEditBar() }
+            onResized = { t -> app.save(config.copy(tiles = config.tiles.map { if (it.id == t.id) t else it })) }
+        }
+        filler = shelf
 
         searchButton = style.text(15f).apply {
             setText(R.string.search)
@@ -400,12 +607,14 @@ class HomeActivity : Activity(), AppActions {
         }
 
         addView(aligned(style.clock(style.look.text.clock, "h:mm", "HH:mm")), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
-        addView(aligned(style.clock(15f, "EEE, MMM d", "EEE, MMM d")))
+        dateLine = style.clock(15f, DATE, DATE)
+        addView(aligned(dateLine))
         addView(aligned(setHome))
         addView(filler, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(topRows, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(searchButton, LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)).apply { setMargins(style.left, dp(8), style.right, dp(BAR_GAP_DP)) })
-        setOnLongClickListener { openSettings(); true }
+        setOnLongClickListener { if (!rail.blocksTaps) edit(null); true }
+        setOnClickListener { if (editing) stopEditing() }
     }
 
     private fun buildList() = LinearLayout(this).apply {
@@ -474,9 +683,14 @@ class HomeActivity : Activity(), AppActions {
         }, LinearLayout.LayoutParams(WRAP_CONTENT, MATCH_PARENT))
     }
 
-    private companion object {
-        const val DAY_MS = 24 * 60 * 60 * 1000L
-        const val BAR_DP = 48
-        const val BAR_GAP_DP = 10
+    companion object {
+        const val EDIT = "edit"
+        private const val DATE = "EEE, MMM d"
+        private const val PICK = 1
+        private const val BIND = 2
+        private const val CONFIGURE = 3
+        private const val DAY_MS = 24 * 60 * 60 * 1000L
+        private const val BAR_DP = 48
+        private const val BAR_GAP_DP = 10
     }
 }

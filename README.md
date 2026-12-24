@@ -5,10 +5,11 @@ A small, fast Android launcher: your top apps, a letter strip for everything els
 - **Letters:** slide to a letter, lift, tap. Lifting never opens anything, and a drifting thumb doesn't lose your place.
 - **Search:** swipe up and type. The best match sits right above the keyboard.
 - **Calm icons:** one color and one shape for every app, or the originals, none, or a Nova/ADW icon pack.
+- **Widgets that fit:** any app's widget gets its exact size, never scaled, lined up with your clock. Hold an empty part of home to add, resize, move or restyle them.
 - **Yours:** 18 fonts plus your own, text size, bold, contrast, spacing, letter side and height.
 - **Light:** native Kotlin and Android views, no services, no ads, no accounts.
 
-Needs Android 12 or newer. Widgets and weather are next; see the [design and build plan](docs/superpowers/specs/2026-12-24-znbed-design.md).
+Needs Android 12 or newer. Weather is next; see the [design and build plan](docs/superpowers/specs/2026-12-24-znbed-design.md).
 
 ## Build
 

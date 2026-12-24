@@ -20,6 +20,7 @@ data class Look(
     val railLeft: Boolean = false,
     val railHeight: RailHeight = RailHeight.MIDDLE,
     val haptics: Boolean = true,
+    val battery: Boolean = true,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("font", font)
@@ -31,6 +32,7 @@ data class Look(
         .put("rail", if (railLeft) "left" else "right")
         .put("railHeight", railHeight.name.lowercase())
         .put("haptics", haptics)
+        .put("battery", battery)
 
     companion object {
         private inline fun <reified T : Enum<T>> JSONObject.pick(name: String, default: T): T =
@@ -47,6 +49,7 @@ data class Look(
             railLeft = o.optString("rail") == "left",
             railHeight = o.pick("railHeight", RailHeight.MIDDLE),
             haptics = o.optBoolean("haptics", true),
+            battery = o.optBoolean("battery", true),
         )
     }
 }

@@ -49,5 +49,11 @@
             android:exported="false"
             android:label="@string/settings"
             android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.WidgetPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/add_widget"
+            android:screenOrientation="portrait" />
     </application>
 </manifest>

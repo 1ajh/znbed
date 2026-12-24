@@ -6,6 +6,7 @@ import app.znbed.data.AppSource
 import app.znbed.data.Config
 import app.znbed.data.ConfigStore
 import app.znbed.data.IconStore
+import app.znbed.data.Widgets
 import app.znbed.logic.AppEntry
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -16,6 +17,7 @@ class ZnbedApp : Application() {
     val io: ExecutorService = Executors.newSingleThreadExecutor()
     val source by lazy { AppSource(this, io) }
     private val store by lazy { ConfigStore(filesDir) }
+    val widgets by lazy { Widgets(this) }
     private var icons: IconStore? = null
 
     @Volatile var installed: List<AppEntry> = emptyList()
