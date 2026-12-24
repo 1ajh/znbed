@@ -1,7 +1,6 @@
 package app.znbed.data
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -30,6 +29,7 @@ class IconStore(
 
     /** A pack that was uninstalled falls back to calm icons. */
     private val pack by lazy { if (look.startsWith(Icons.PACK)) IconPack.open(context, look.removePrefix(Icons.PACK), installed) else null }
+    private val lines by lazy { LineIcons(context) }
     private val style by lazy { Integer.toHexString("$look${pack?.second}|${Icons.DRAWING}".hashCode()) }
 
     fun ready(app: AppEntry): Bitmap? = memory.get(id(app))
@@ -52,23 +52,24 @@ class IconStore(
     private fun fetch(app: AppEntry): Bitmap? = ready(app) ?: try {
         val prefix = Integer.toHexString(app.key.hashCode()) + "-"
         val file = File(dir, "$prefix${app.iconVersion}-$sizePx-$style.png")
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
-        (BitmapFactory.decodeFile(file.path, options) ?: draw(app, prefix, file))?.also { memory.put(id(app), it) }
+        // Ordinary bitmaps: a graphics buffer for each small icon costs more than it saves, just when home first draws.
+        (BitmapFactory.decodeFile(file.path) ?: draw(app, prefix, file))?.also { memory.put(id(app), it); it.prepareToDraw() }
     } catch (e: RuntimeException) {
         Log.w("znbed", "No icon for ${app.key}", e)
         null
     }
 
     private fun draw(app: AppEntry, prefix: String, file: File): Bitmap? {
-        val ref = source.ref(app.key) ?: return null
-        val own = source.launcherApps.resolveActivity(Intent().setComponent(ref.component), ref.user)?.getIcon(0) ?: return null
+        val user = source.user(app.key) ?: return null
+        val own = source.icon(app.key) ?: return null
         val plain = when {
             look == Icons.ORIGINAL -> Icons.original(own, sizePx)
-            else -> pack?.first?.draw(ref.component, own, sizePx) ?: Icons.calm(own, sizePx, app.label)
+            look == Icons.LINES -> source.ref(app.key)?.let { lines.draw(it.component, sizePx) } ?: Icons.calm(own, sizePx, app.label)
+            else -> source.ref(app.key)?.let { pack?.first?.draw(it.component, own, sizePx) } ?: Icons.calm(own, sizePx, app.label)
         }
         // Work apps keep their badge in every style.
-        val bitmap = if (ref.user == Process.myUserHandle()) plain else
-            Icons.original(context.packageManager.getUserBadgedIcon(BitmapDrawable(context.resources, plain), ref.user), sizePx)
+        val bitmap = if (user == Process.myUserHandle()) plain else
+            Icons.original(context.packageManager.getUserBadgedIcon(BitmapDrawable(context.resources, plain), user), sizePx)
         dir.listFiles { f -> f.name.startsWith(prefix) }?.forEach { it.delete() }
         try {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -76,6 +77,6 @@ class IconStore(
             file.delete()
             Log.w("znbed", "Couldn't cache an icon", e)
         }
-        return bitmap.copy(Bitmap.Config.HARDWARE, false) ?: bitmap
+        return bitmap
     }
 }

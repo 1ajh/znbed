@@ -1,4 +1,9 @@
+import java.util.Properties
+
 plugins { id("com.android.application") }
+
+// Your own signing key, if you made one. See "Your own key" in README.md.
+val key = Properties().apply { rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
 
 android {
     namespace = "app.znbed"
@@ -8,8 +13,16 @@ android {
         applicationId = "app.znbed"
         minSdk = 31
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4"
+        versionCode = 8
+        versionName = "0.9.1"
+    }
+    signingConfigs {
+        if (!key.isEmpty) create("own") {
+            storeFile = rootProject.file(key.getProperty("storeFile"))
+            storePassword = key.getProperty("storePassword")
+            keyAlias = key.getProperty("keyAlias")
+            keyPassword = key.getProperty("keyPassword")
+        }
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }
@@ -17,15 +30,18 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // Personal builds only: signed with this PC's debug key so they install directly.
-            signingConfig = signingConfigs.getByName("debug")
+            // Without your own key, this PC's debug key, so the APK still installs directly.
+            signingConfig = signingConfigs.findByName("own") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all { it.maxParallelForks = 3 } // one per screen test class
+    }
 }
 
 dependencies {

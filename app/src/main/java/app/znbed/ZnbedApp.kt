@@ -1,11 +1,15 @@
 package app.znbed
 
 import android.app.Application
+import android.content.pm.LauncherApps
 import android.util.Log
 import app.znbed.data.AppSource
 import app.znbed.data.Config
 import app.znbed.data.ConfigStore
 import app.znbed.data.IconStore
+import app.znbed.data.Tidbits
+import app.znbed.data.WeatherSource
+import app.znbed.data.Widgets
 import app.znbed.logic.AppEntry
 import java.io.IOException
 import java.util.concurrent.ExecutorService
@@ -16,7 +20,16 @@ class ZnbedApp : Application() {
     val io: ExecutorService = Executors.newSingleThreadExecutor()
     val source by lazy { AppSource(this, io) }
     private val store by lazy { ConfigStore(filesDir) }
+    val weather by lazy { WeatherSource(this) }
+    val tidbits by lazy { Tidbits(this, io) }
+    val widgets by lazy { Widgets(this) }
     private var icons: IconStore? = null
+
+    /** A widget another app asked to add, on its way to home. */
+    var offeredWidget: LauncherApps.PinItemRequest? = null
+
+    /** Which tile of each stack is showing. */
+    val fronts = HashMap<Int, Int>()
 
     @Volatile var installed: List<AppEntry> = emptyList()
 

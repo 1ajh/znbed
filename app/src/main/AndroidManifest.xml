@@ -1,7 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Weather only -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Tapping the clock opens your alarms -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Next event, asked for only if you turn it on -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
@@ -9,6 +18,9 @@
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
         <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
+        <!-- The phone's own weather app -->
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_WEATHER" /></intent>
+        <package android:name="com.sec.android.daemonapp" />
         <!-- Icon packs -->
         <intent><action android:name="com.novalauncher.THEME" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
@@ -19,6 +31,7 @@
     <application
         android:name=".ZnbedApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
@@ -48,6 +61,30 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="@string/settings"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.WeatherActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/weather"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.PinActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Znbed.Dialog">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".ui.WidgetPickerActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/add_widget"
             android:screenOrientation="portrait" />
     </application>
 </manifest>

@@ -2,6 +2,7 @@ package app.znbed.data
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -16,7 +17,8 @@ import kotlin.math.sqrt
  * icon's own background.
  */
 class Symbols private constructor(private val size: Int) {
-    private val inDisc = BooleanArray(size * size) { radius(it) <= 1f }
+    /** The outermost edge is left out: some phones draw a bright rim there around every icon. */
+    private val inDisc = BooleanArray(size * size) { radius(it) <= 0.92f }
     private val discArea = inDisc.count { it }
 
     private fun radius(i: Int): Float {
@@ -30,8 +32,7 @@ class Symbols private constructor(private val size: Int) {
     }
 
     private fun layer(d: Drawable?): (android.graphics.Canvas) -> Unit = { c ->
-        // Icon layers have a 25% bleed on each side; a little more zoom keeps symbols legible.
-        val bleed = size * 3 / 10
+        val bleed = size / 4 // icon layers are drawn 25% past what you see, on each side
         d?.run { setBounds(-bleed, -bleed, size + bleed, size + bleed); draw(c) }
     }
 
@@ -43,7 +44,7 @@ class Symbols private constructor(private val size: Int) {
         if (adaptive != null) {
             val back = pixels(layer(adaptive.background))
             val whole = pixels { layer(adaptive.background)(it); layer(adaptive.foreground)(it) }
-            val rim = average(whole) { radius(it) in 0.8f..0.95f }
+            val rim = average(whole) { radius(it) in 0.78f..0.9f }
             return standsOut(whole) { back[it] }.takeIfSensible()
                 ?: standsOut(whole) { rim }.takeIfSensible()
                 ?: opacity(pixels(layer(adaptive.foreground))).takeIfSensible()
@@ -55,7 +56,8 @@ class Symbols private constructor(private val size: Int) {
         val edge = average(whole) { i ->
             val x = i % size
             val y = i / size
-            solid(x, y) && !(solid(x - step, y) && solid(x + step, y) && solid(x, y - step) && solid(x, y + step))
+            fun inside(by: Int) = solid(x - by, y) && solid(x + by, y) && solid(x, y - by) && solid(x, y + by)
+            inside(step) && !inside(2 * step) // past the rim, but not yet at the symbol
         }
         // An old-style icon is either a symbol on a plate, or a loose shape that is the symbol itself.
         val onPlate = standsOut(whole) { if (Color.alpha(whole[it]) > 128) edge else whole[it] }
@@ -63,7 +65,34 @@ class Symbols private constructor(private val size: Int) {
         else shape.takeIfSensible() ?: onPlate.takeIfSensible()
     }
 
-    private fun FloatArray?.takeIfSensible() = this?.takeIf(::sensible)
+    /** The symbol centered and at the same size as every other, whatever size its icon drew it. */
+    private fun fit(mask: FloatArray, out: Int): Bitmap {
+        val px = IntArray(mask.size) { if (inDisc[it]) Color.argb((mask[it] * 255).toInt(), 255, 255, 255) else 0 }
+        val picture = Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+        val used = mask.indices.filter { inDisc[it] && mask[it] > 0.4f }
+        val left = used.minOf { it % size }
+        val right = used.maxOf { it % size } + 1
+        val top = used.minOf { it / size }
+        val bottom = used.maxOf { it / size } + 1
+        val w = (right - left).toFloat()
+        val h = (bottom - top).toFloat()
+        val scale = minOf(SIDE * out / max(w, h), DIAGONAL * out / hypot(w, h))
+        return Icons.bitmap(out) { c ->
+            c.translate(out / 2f, out / 2f)
+            c.scale(scale, scale)
+            c.drawBitmap(picture, -(left + right) / 2f, -(top + bottom) / 2f, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        }
+    }
+
+    private fun FloatArray?.takeIfSensible() = this?.let(::withoutPlate)?.takeIf(::sensible)
+
+    /** If what lies all around the symbol is evenly gray, it is the icon's plate, not part of the symbol. */
+    private fun withoutPlate(mask: FloatArray): FloatArray {
+        val around = mask.indices.filter { inDisc[it] && radius(it) > 0.82f }.map { mask[it] }.sorted()
+        val plate = around[around.size / 2]
+        if (plate !in 0.03f..0.7f || around.count { abs(it - plate) < 0.15f } < around.size * 0.8f) return mask
+        return FloatArray(mask.size) { ((mask[it] - plate - 0.05f) / (0.95f - plate)).coerceIn(0f, 1f) }
+    }
 
     /** Neither almost nothing nor a blob that fills the disc. */
     private fun sensible(mask: FloatArray) = mask.indices.count { inDisc[it] && mask[it] > 0.4f } in discArea / 50..discArea * 7 / 10
@@ -104,9 +133,10 @@ class Symbols private constructor(private val size: Int) {
 
     companion object {
         /** Null if the icon has nothing that stands out, such as a photo or a plain color. */
-        fun of(icon: Drawable, size: Int): Bitmap? = Symbols(size).find(icon)?.let { mask ->
-            val px = IntArray(mask.size) { Color.argb((mask[it] * 255).toInt(), 255, 255, 255) }
-            Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
-        }
+        fun of(icon: Drawable, size: Int): Bitmap? = Symbols(size * 2).run { find(icon)?.let { fit(it, size) } }
+
+        /** Share of the space a symbol takes, so all of them look equally big. */
+        private const val SIDE = 0.78f
+        private const val DIAGONAL = 0.96f
     }
 }

@@ -5,7 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
 import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -21,6 +23,9 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
+
+/** Something an app put on home itself, such as a website from your browser. */
+data class ShortcutRef(val pkg: String, val id: String, val user: UserHandle)
 
 /** A launchable app in a given profile (personal or work). */
 data class AppRef(val component: ComponentName, val user: UserHandle)
@@ -50,6 +55,7 @@ class AppSource(private val context: Context, private val io: Executor) {
                 .flatMap { launcherApps.getActivityList(null, it) }
                 .filter { it.componentName.packageName != context.packageName }
                 .map { AppEntry(keyOf(it.componentName, it.user), it.label.toString(), versionOf(it)) }
+                .let { if (it.isEmpty()) it else it + shortcuts() }
             // Android always has launchable apps, so an empty answer is a glitch: keep what we have.
             if (apps.isNotEmpty()) {
                 if (apps != cached()) save(apps)
@@ -64,16 +70,64 @@ class AppSource(private val context: Context, private val io: Executor) {
     }
 
     fun ref(key: String): AppRef? {
+        if (isShortcut(key)) return null
         val component = ComponentName.unflattenFromString(key.substringBeforeLast(SEP)) ?: return null
         val serial = key.substringAfterLast(SEP).toLongOrNull() ?: return null
         return users.getUserForSerialNumber(serial)?.let { AppRef(component, it) }
     }
 
+    fun isShortcut(key: String) = key.startsWith(SHORTCUT)
+
+    fun shortcut(key: String): ShortcutRef? {
+        if (!isShortcut(key)) return null
+        val flat = key.removePrefix(SHORTCUT).substringBeforeLast(SEP)
+        val user = key.substringAfterLast(SEP).toLongOrNull()?.let(users::getUserForSerialNumber) ?: return null
+        return ShortcutRef(flat.substringBefore('/'), flat.substringAfter('/'), user)
+    }
+
+    fun shortcutKey(s: ShortcutInfo) = "$SHORTCUT${s.`package`}/${s.id}$SEP${users.getSerialNumberForUser(s.userHandle)}"
+
+    /** Android only tells the current home app about these. */
+    private fun shortcuts(): List<AppEntry> = pinned(null, null).map {
+        AppEntry(shortcutKey(it), (it.shortLabel ?: it.longLabel ?: it.id).toString(), Integer.toHexString(it.lastChangedTimestamp.hashCode()))
+    }
+
+    private fun pinned(pkg: String?, id: String?): List<ShortcutInfo> = try {
+        if (!launcherApps.hasShortcutHostPermission()) emptyList() else launcherApps.profiles.flatMap { user ->
+            val query = LauncherApps.ShortcutQuery().setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            if (pkg != null) query.setPackage(pkg)
+            if (id != null) query.setShortcutIds(listOf(id))
+            launcherApps.getShortcuts(query, user).orEmpty()
+        }.filter { it.isEnabled }
+    } catch (e: RuntimeException) { // locked work profile, or no longer the home app
+        Log.w(TAG, "No pinned shortcuts", e)
+        emptyList()
+    }
+
+    fun icon(key: String): Drawable? {
+        val s = shortcut(key)
+        if (s != null) return pinned(s.pkg, s.id).find { it.userHandle == s.user }?.let { launcherApps.getShortcutIconDrawable(it, 0) }
+        val ref = ref(key) ?: return null
+        return launcherApps.resolveActivity(Intent().setComponent(ref.component), ref.user)?.getIcon(0)
+    }
+
+    fun user(key: String): UserHandle? = shortcut(key)?.user ?: ref(key)?.user
+
+    fun removeShortcut(key: String) {
+        val s = shortcut(key) ?: return
+        val keep = pinned(s.pkg, null).filter { it.userHandle == s.user && it.id != s.id }.map { it.id }
+        launcherApps.pinShortcuts(s.pkg, keep, s.user)
+        onPackagesChanged()
+    }
+
     /** False if the app can't be opened, for example because it was just removed. */
     fun launch(key: String, from: Rect?): Boolean {
-        val ref = ref(key) ?: return false
+        val s = shortcut(key)
+        val ref = ref(key)
+        if (s == null && ref == null) return false
         return try {
-            launcherApps.startMainActivity(ref.component, ref.user, from, null)
+            if (s != null) launcherApps.startShortcut(s.pkg, s.id, from, null, s.user)
+            else launcherApps.startMainActivity(ref!!.component, ref.user, from, null)
             true
         } catch (e: RuntimeException) {
             Log.w(TAG, "Couldn't open $key", e)
@@ -117,6 +171,7 @@ class AppSource(private val context: Context, private val io: Executor) {
 
     private companion object {
         const val SEP = '#'
+        const val SHORTCUT = "shortcut:"
         const val TAG = "znbed"
     }
 }

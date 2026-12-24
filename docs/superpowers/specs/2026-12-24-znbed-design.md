@@ -59,6 +59,20 @@ Based on your current setup: black background, large clock, six apps, letters on
 - Settings is a short menu with a page per topic, controls in thumb reach, and the preview on pages that change the look.
 - The settings button sits under the last letter, in line with search. Letter height is normal or high.
 
+### Changes in version 0.5
+
+- App widgets: tiles flow left to right and wrap on the 6-column grid, so they can't overlap. If space gets short they lose height down to their own minimum; the last row is left out rather than scaled.
+- Hold empty space (or Settings > Widgets) to edit. A corner handle resizes; a bar at the bottom moves, styles and removes, with Undo.
+- Styles: black and white, dark background, rounded corners, space inside, use for all. Alignment is one setting for all widgets: left, center or right.
+- The date line shows the battery level.
+- Not done yet: stacks, dragging to reorder, borders, opacity and labels.
+
+### Changes in version 0.6
+
+- Weather is off until you pick your area or a city. It shows as a line under the date, or as znbed's own widget, which adds hours and then days as it gets more room.
+- Refreshes when home opens or the connection returns, if it is over an hour old. Offline, it shows the saved forecast for the current hour with its age, and nothing once the forecast has run out.
+- Not done yet: next alarm, calendar and note widgets.
+
 ## Widgets
 
 ### Adapt, never scale
@@ -167,3 +181,20 @@ Automated tests cover rail selection, tile fitting, weather age, top-app ranking
 - Finch's widget may support few sizes. Try it at the start of step 2.
 - Opening the notification shade by swipe relies on an unofficial Android call. If your phone blocks it, that gesture will be removed.
 - With gesture navigation, the rail can compete with the back swipe. Your screenshot shows button navigation, so this doesn't affect you now.
+
+## Changes in 0.9
+
+- Dropped the baseline profile: on an emulated phone, compiling the whole app ahead of time didn't make cold start faster, so there was nothing for a profile to gain.
+- Dropped ProfileInstaller with it. RecyclerView is the only library added directly.
+- Several small activities instead of one: home, settings, the widget picker, and the question Android shows when an app wants to add something to home.
+- Leftover widgets are cleaned up after home is on screen, not before. That call took 80 ms.
+- Icons are ordinary bitmaps, not hardware ones. On an emulated phone that cut cold start from about 1,300 to 840 ms, the slowest drawing while sliding from about 110 to 7 ms, and memory from 45 to 32 MB. The targets above still need measuring on the S23 Ultra.
+
+## Changes in 0.9.1
+
+- Square tiles: the width follows the height instead of the six columns, because a widget drawn as a square otherwise floats in a wider tile. A widget made for as many cells across as down starts square.
+- Calm widgets: gray in the text color, slightly dimmed, with an option to swap light and dark. One switch for all, or per widget.
+- Icons have no disc any more. Calm removes the rim and plate some phones draw around every icon. Lines uses Lawnicons, packed to under 1 MB; the app stays under the 3 MB target.
+- Tapping the weather opens znbed's own forecast page, which also works offline and links to the phone's weather app.
+- A returning connection is tried at once. Before, a failed try blocked the next one for a minute.
+- Licence: noncommercial, public source for shared versions, credit.

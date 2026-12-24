@@ -1,0 +1,11 @@
+<!-- Only what you set. The app list and saved weather are read again on the new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="config.json" />
+        <include domain="file" path="fonts/" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="config.json" />
+        <include domain="file" path="fonts/" />
+    </device-transfer>
+</data-extraction-rules>

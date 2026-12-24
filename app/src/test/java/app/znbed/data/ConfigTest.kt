@@ -1,5 +1,7 @@
 package app.znbed.data
 
+import app.znbed.logic.Align
+import app.znbed.logic.Tile
 import app.znbed.logic.Usage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +19,9 @@ class ConfigTest {
     @Test fun roundTrip() {
         val c = Config(listOf("b", "a"), setOf("h"), mapOf("a" to "Ápp \"x\""), mapOf("a" to Usage(1.5, 99)), listOf("z"), 7,
             Look("itim", TextSize.HUGE, bold = true, contrast = true, spacing = Spacing.ROOMY, icons = Icons.PACK + "a.b",
-                railLeft = true, railHeight = RailHeight.HIGH, haptics = false))
+                railLeft = true, railHeight = RailHeight.HIGH, haptics = false, battery = false),
+            listOf(Tile(4, "a/.B", 3, 144, mono = true, card = true, round = false, pad = true, square = true, flip = true), Tile(9, "c/.D", 6, 80)), Align.RIGHT,
+            WeatherPrefs(WeatherAt.CITY, "Ulm", 48.4, 10.0, fahrenheit = true))
         val store = ConfigStore(tmp.root)
         store.save(c)
         assertEquals(c, store.load())
