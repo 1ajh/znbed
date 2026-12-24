@@ -2,7 +2,6 @@ package app.znbed.ui
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Bundle
@@ -174,7 +173,7 @@ class LetterRailView(context: Context, private val style: Style) : View(context)
         paint.textSize = min(sp, row * 0.82f)
         val drop = -(paint.ascent() + paint.descent()) / 2
         letters.forEachIndexed { i, c ->
-            paint.color = if (selected == null || c == selected) Color.WHITE else style.faint
+            paint.color = if (selected == null || c == selected) style.ink else style.faint
             canvas.drawText(c.toString(), center, top + row * (i + 0.5f) + drop, paint)
         }
         val letter = selected
@@ -185,7 +184,7 @@ class LetterRailView(context: Context, private val style: Style) : View(context)
             val cy = fingerY.coerceIn(r, (height - r).coerceAtLeast(r))
             paint.color = BUBBLE
             canvas.drawCircle(cx, cy, r, paint)
-            paint.color = Color.WHITE
+            paint.color = style.ink
             paint.textSize = 40 * density
             canvas.drawText(letter.toString(), cx, cy - (paint.ascent() + paint.descent()) / 2, paint)
         }

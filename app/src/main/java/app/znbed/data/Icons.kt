@@ -9,7 +9,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Typeface
@@ -54,19 +53,12 @@ object Icons {
                 canvas.drawText(letter, size / 2f, size / 2f - (smooth.ascent() + smooth.descent()) / 2, smooth)
                 return@bitmap
             }
-            canvas.saveLayer(null, null)
             canvas.drawBitmap(symbol, 0f, 0f, null)
-            val outside = Path().apply {
-                addCircle(size / 2f, size / 2f, size / 2f, Path.Direction.CW)
-                fillType = Path.FillType.INVERSE_WINDING
-            }
-            canvas.drawPath(outside, smooth.apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) })
-            canvas.restore()
         }
     }
 
     /** Raise this when the drawing changes, so phones don't keep showing icons cached by an older version. */
-    const val DRAWING = 2
+    const val DRAWING = 3
 
     private const val DISC = 0xFF262626.toInt()
 

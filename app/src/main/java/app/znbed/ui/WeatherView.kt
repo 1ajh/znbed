@@ -60,7 +60,7 @@ class WeatherView(context: Context, private val style: Style) : View(context) {
         val tall = height / d
 
         /** Draws text with its top at [top], shrinking it if it is wider than [room]. Returns its bottom. */
-        fun text(s: String, x: Float, top: Float, size: Float, color: Int = -1, align: Paint.Align = Paint.Align.LEFT, room: Float = width.toFloat()): Float {
+        fun text(s: String, x: Float, top: Float, size: Float, color: Int = style.ink, align: Paint.Align = Paint.Align.LEFT, room: Float = width.toFloat()): Float {
             paint.color = color
             paint.textAlign = align
             paint.textSize = size * scale

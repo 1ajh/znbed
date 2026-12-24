@@ -65,6 +65,7 @@ class AppRow(context: Context, private val icons: IconStore, private val style: 
 
     private fun setIcon(icon: android.graphics.drawable.Drawable) {
         icon.setBounds(0, 0, style.icon, style.icon)
+        icon.colorFilter = style.iconTint
         setCompoundDrawables(icon, null, null, null)
     }
 

@@ -5,10 +5,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -26,17 +28,23 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import app.znbed.R
 import app.znbed.ZnbedApp
+import app.znbed.data.Backdrop
 import app.znbed.data.City
+import app.znbed.data.Config
 import app.znbed.data.FontChoice
 import app.znbed.data.Fonts
 import app.znbed.data.Icons
+import app.znbed.data.Ink
 import app.znbed.data.Look
 import app.znbed.data.RailHeight
 import app.znbed.data.Spacing
+import app.znbed.data.SwipeDown
 import app.znbed.data.TextSize
 import app.znbed.data.WeatherAt
 import app.znbed.data.WeatherPrefs
 import app.znbed.logic.topApps
+import org.json.JSONException
+import java.io.IOException
 
 /**
  * A short menu that says what is set now, with one page per topic. Pages that change the look
@@ -49,10 +57,14 @@ class SettingsActivity : Activity() {
         TEXT(R.string.text, MAIN, true),
         FONT(R.string.font, TEXT, true),
         ICONS(R.string.icons, MAIN, true),
+        COLOR(R.string.color, TEXT, true),
+        HOME(R.string.home_screen, MAIN),
         LAYOUT(R.string.layout, MAIN, true),
         WEATHER(R.string.weather, MAIN),
         APPS(R.string.apps, MAIN),
+        PINS(R.string.home_apps, APPS),
         HIDDEN(R.string.hidden_apps, APPS),
+        BACKUP(R.string.backup, MAIN),
         ABOUT(R.string.about, MAIN),
     }
 
@@ -151,6 +163,10 @@ class SettingsActivity : Activity() {
             Page.TEXT -> buildText()
             Page.FONT -> buildFonts()
             Page.ICONS -> buildIcons()
+            Page.COLOR -> buildColors()
+            Page.HOME -> buildHome()
+            Page.PINS -> buildPins()
+            Page.BACKUP -> buildBackup()
             Page.LAYOUT -> buildLayout()
             Page.WEATHER -> buildWeather()
             Page.APPS -> buildApps()
@@ -173,17 +189,20 @@ class SettingsActivity : Activity() {
         row(Page.ICONS, iconName())
         row(Page.LAYOUT, getString(R.string.layout_is, getString(spacings[look.spacing.ordinal]),
             getString(if (look.railLeft) R.string.left else R.string.right).lowercase()))
+        row(Page.HOME, getString(R.string.home_screen_hint))
         row(Page.WEATHER, weatherName())
         row(getString(R.string.widgets), getString(R.string.widgets_hint)) {
             startActivity(Intent(this, HomeActivity::class.java).putExtra(HomeActivity.EDIT, true))
             finish()
         }
-        row(Page.APPS, getString(R.string.hidden_count, hiddenKeys().size))
+        row(Page.APPS, getString(R.string.apps_hint))
+        row(Page.BACKUP, getString(R.string.backup_hint))
         row(Page.ABOUT, getString(R.string.version, version()))
     }
 
     private fun buildText() {
         row(Page.FONT, fontName())
+        row(Page.COLOR, getString(inks[look.ink.ordinal]))
         segments(R.string.text_size, textSizes, { look.text.ordinal }) { set(look.copy(text = TextSize.entries[it])) }
         segments(R.string.bold, listOf(R.string.off, R.string.on), { if (look.bold) 1 else 0 }) { set(look.copy(bold = it == 1)) }
         segments(R.string.contrast, listOf(R.string.normal, R.string.high),
@@ -214,10 +233,118 @@ class SettingsActivity : Activity() {
             { if (look.railLeft) 0 else 1 }) { set(look.copy(railLeft = it == 0)) }
         segments(R.string.letters_height, listOf(R.string.normal, R.string.high),
             { look.railHeight.ordinal }) { set(look.copy(railHeight = RailHeight.entries[it])) }
-        segments(R.string.battery, listOf(R.string.off, R.string.on),
-            { if (look.battery) 1 else 0 }) { set(look.copy(battery = it == 1)) }
         segments(R.string.vibration, listOf(R.string.off, R.string.on),
             { if (look.haptics) 1 else 0 }) { set(look.copy(haptics = it == 1)) }
+    }
+
+    private fun buildColors() = addGroup(getString(R.string.color), Ink.entries.map { ink ->
+        tile(getString(inks[ink.ordinal])).apply {
+            setTextColor(ink.color)
+            setOnClickListener { set(look.copy(ink = ink)) }
+            refreshers += { mark(this, look.ink == ink) }
+        }
+    })
+
+    private fun buildHome() {
+        segments(R.string.background, listOf(R.string.black, R.string.dimmed, R.string.wallpaper),
+            { look.backdrop.ordinal }) { set(look.copy(backdrop = Backdrop.entries[it])) }
+        if (look.backdrop != Backdrop.BLACK) row(getString(R.string.change_wallpaper), null) {
+            startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+        }
+        segments(R.string.battery, listOf(R.string.off, R.string.on),
+            { if (look.battery) 1 else 0 }) { set(look.copy(battery = it == 1)) }
+        segments(R.string.next_alarm, listOf(R.string.off, R.string.on),
+            { if (look.alarm) 1 else 0 }) { set(look.copy(alarm = it == 1)) }
+        segments(R.string.next_event, listOf(R.string.off, R.string.on), { if (look.events) 1 else 0 }) {
+            if (it == 0 || app.tidbits.mayReadCalendar()) set(look.copy(events = it == 1))
+            else requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), CALENDAR)
+        }
+        segments(R.string.swipe_down, listOf(R.string.alerts, R.string.search, R.string.off),
+            { look.swipeDown.ordinal }) { set(look.copy(swipeDown = SwipeDown.entries[it])) }
+    }
+
+    private fun buildPins() {
+        val installed = app.installed.mapTo(HashSet()) { it.key }
+        val pins = app.config.pins.filter { it in installed }
+        note(if (pins.isEmpty()) R.string.no_pins else R.string.pins_hint)
+        fun save(next: List<String>) {
+            // Pins of apps that are only away for a moment stay, at the end.
+            app.save(app.config.copy(pins = next + app.config.pins.filter { it !in installed }))
+            val at = scroll.scrollY
+            show(Page.PINS)
+            scroll.post { scroll.scrollTo(0, at) }
+        }
+        pins.forEachIndexed { i, key ->
+            val name = app.label(key)
+            body.addView(LinearLayout(this).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(label(17f, name).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(4), 0, 0, 0) },
+                    LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                fun button(sign: String, says: Int, on: Boolean, action: () -> Unit) = addView(label(18f, sign).apply {
+                    gravity = Gravity.CENTER
+                    contentDescription = getString(says, name)
+                    isEnabled = on
+                    alpha = if (on) 1f else 0.25f
+                    Style.touchable(this)
+                    setOnClickListener { action() }
+                }, LinearLayout.LayoutParams(dp(48), dp(52)))
+                button("↑", R.string.move_up, i > 0) { save(pins.toMutableList().apply { add(i - 1, removeAt(i)) }) }
+                button("↓", R.string.move_down, i < pins.lastIndex) { save(pins.toMutableList().apply { add(i + 1, removeAt(i)) }) }
+                button("×", R.string.unpin_named, true) { save(pins - key) }
+            })
+        }
+        segments(R.string.fill, listOf(R.string.off, R.string.on), { if (app.config.fill) 1 else 0 }) {
+            app.save(app.config.copy(fill = it == 1))
+            update()
+        }
+    }
+
+    private fun buildBackup() {
+        note(R.string.backup_note)
+        row(getString(R.string.export), null) {
+            pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "znbed.json"), EXPORT)
+        }
+        row(getString(R.string.import_settings), null) {
+            pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "application/octet-stream", "text/plain")), IMPORT)
+        }
+    }
+
+    private fun export(uri: Uri) = app.io.execute {
+        val ok = try {
+            contentResolver.openOutputStream(uri, "wt")?.use { it.write(app.config.toJson().toByteArray()) } != null
+        } catch (e: IOException) {
+            Log.w("znbed", "Export failed", e)
+            false
+        } catch (e: RuntimeException) { // whatever the other app's file provider throws
+            Log.w("znbed", "Export failed", e)
+            false
+        }
+        runOnUiThread { Toast.makeText(this, if (ok) R.string.exported else R.string.export_failed, Toast.LENGTH_LONG).show() }
+    }
+
+    private fun import(uri: Uri) = app.io.execute {
+        val next = try {
+            contentResolver.openInputStream(uri)?.use { app.widgets.keepKnown(Config.fromBackup(it.readNBytes(Config.MAX_BACKUP).decodeToString())) }
+        } catch (e: IOException) {
+            Log.w("znbed", "Import failed", e)
+            null
+        } catch (e: JSONException) {
+            Log.w("znbed", "Not a znbed file", e)
+            null
+        } catch (e: RuntimeException) {
+            Log.w("znbed", "Import failed", e)
+            null
+        }
+        runOnUiThread { if (!isDestroyed) confirmImport(next) }
+    }
+
+    private fun confirmImport(found: Pair<Config, Int>?) {
+        if (found == null) return Toast.makeText(this, R.string.import_settings_failed, Toast.LENGTH_LONG).show()
+        val (next, lost) = found
+        val extra = if (lost == 0) "" else "\n\n" + resources.getQuantityString(R.plurals.widgets_lost, lost, lost)
+        AlertDialog.Builder(this).setTitle(R.string.import_settings).setMessage(getString(R.string.import_question) + extra)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.replace) { _, _ -> app.save(next); show(Page.MAIN) }.show()
     }
 
     private fun buildWeather() {
@@ -250,7 +377,12 @@ class SettingsActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(request: Int, names: Array<out String>, results: IntArray) {
-        if (request != LOCATE || results.isEmpty()) return // interrupted: nothing was decided
+        if (results.isEmpty()) return // interrupted: nothing was decided
+        if (request == CALENDAR) {
+            if (app.tidbits.mayReadCalendar()) set(look.copy(events = true))
+            else Toast.makeText(this, R.string.calendar_denied, Toast.LENGTH_LONG).show()
+        }
+        if (request != LOCATE) return
         if (app.weather.mayLocate()) setWeather(weather.copy(at = WeatherAt.HERE))
         else Toast.makeText(this, R.string.location_denied, Toast.LENGTH_LONG).show()
     }
@@ -282,6 +414,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun buildApps() {
+        row(Page.PINS, getString(R.string.home_apps_hint))
         row(Page.HIDDEN, getString(R.string.hidden_count, hiddenKeys().size))
         row(getString(R.string.home_app), getString(R.string.home_app_hint)) { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
     }
@@ -300,12 +433,14 @@ class SettingsActivity : Activity() {
 
     private fun buildAbout() {
         note(getString(R.string.version, version()))
+        note(R.string.privacy_note)
         row(getString(R.string.font_licences), null) { showLicences() }
     }
 
     // --- what is set now ---
 
     private val textSizes = listOf(R.string.small, R.string.medium, R.string.large, R.string.huge)
+    private val inks = listOf(R.string.white, R.string.sand, R.string.peach, R.string.rose, R.string.lilac, R.string.sky, R.string.mint)
     private val spacings = listOf(R.string.compact, R.string.cozy, R.string.roomy)
 
     private fun fontName(): String {
@@ -325,15 +460,18 @@ class SettingsActivity : Activity() {
     private fun hiddenKeys() = app.installed.map { it.key }.filter { it in app.config.hidden }.sortedBy { app.label(it).lowercase() }
 
     fun set(next: Look) {
+        val before = look.backdrop
         app.save(app.config.copy(look = next))
-        update()
+        if (page == Page.HOME && next.backdrop != before) show(page) else update()
     }
 
     private fun update() {
         refreshers.forEach { it() }
-        val style = Style(this, look)
+        // The preview stands on its own dark card, whatever home stands on.
+        val style = Style(this, look.copy(backdrop = Backdrop.BLACK))
         val icons = app.iconsAt(style.icon, look.icons)
         previewLetters.typeface = style.typeface
+        previewLetters.setTextColor(style.ink)
         (previewLetters.layoutParams as FrameLayout.LayoutParams).gravity =
             Gravity.CENTER_VERTICAL or if (look.railLeft) Gravity.LEFT else Gravity.RIGHT
         previewLetters.requestLayout()
@@ -341,7 +479,7 @@ class SettingsActivity : Activity() {
         preview.addView(style.clock(look.text.clock, "h:mm", "HH:mm").apply { setPadding(style.left, 0, 0, 0) })
         preview.addView(style.clock(15f, "EEE, MMM d", "EEE, MMM d").apply { setPadding(style.left, 0, 0, dp(4)) })
         val byKey = app.installed.filter { it.key !in app.config.hidden }.associateBy { it.key }
-        topApps(app.config.pins, app.config.auto, byKey.keys).ifEmpty { byKey.keys.toList() }.take(2).forEach { key ->
+        topApps(app.config.pins, if (app.config.fill) app.config.auto else emptyList(), byKey.keys).ifEmpty { byKey.keys.toList() }.take(2).forEach { key ->
             val entry = byKey.getValue(key).copy(label = app.label(key))
             preview.addView(AppRow(this, icons, style).apply { bind(entry) })
         }
@@ -373,20 +511,21 @@ class SettingsActivity : Activity() {
         refreshers += { mark(this, look.font == font.id) }
     }
 
-    private fun pickFont() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream"))
-        try {
-            startActivityForResult(intent, PICK_FONT)
-        } catch (_: android.content.ActivityNotFoundException) {
-            Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
-        }
+    private fun pickFont() = pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+        .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream")), PICK_FONT)
+
+    private fun pick(intent: Intent, request: Int) = try {
+        startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), request)
+    } catch (_: android.content.ActivityNotFoundException) {
+        Toast.makeText(this, R.string.nothing_opens_this, Toast.LENGTH_LONG).show()
     }
 
     @Deprecated("The replacement needs another library")
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         val uri = data?.data
-        if (request != PICK_FONT || result != RESULT_OK || uri == null) return
+        if (result != RESULT_OK || uri == null) return
+        if (request == EXPORT) return export(uri)
+        if (request == IMPORT) return import(uri)
         app.io.execute {
             val font = Fonts.import(app, uri)
             runOnUiThread {
@@ -489,6 +628,9 @@ class SettingsActivity : Activity() {
         const val PAGE = "page"
         private const val PICK_FONT = 1
         private const val LOCATE = 2
+        private const val CALENDAR = 3
+        private const val EXPORT = 4
+        private const val IMPORT = 5
         private const val FAINT = 0xB3FFFFFF.toInt()
     }
 }

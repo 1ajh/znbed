@@ -143,7 +143,7 @@ class WeatherTest : HomeTest() {
         idle(10)
         use(Look(font = "itim"))
         assertTrue(home.weatherLine.text.startsWith(Weather.degrees(temp, false)))
-        home.addWeather()
+        home.addOwn(Own.WEATHER)
         idle(200)
         assertEquals(WEATHER_ID, app().config.tiles.single().id)
         assertEquals("not said twice", View.GONE, home.weatherLine.visibility)

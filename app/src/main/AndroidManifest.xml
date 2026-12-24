@@ -7,6 +7,10 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Tapping the clock opens your alarms -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Next event, asked for only if you turn it on -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <queries>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
@@ -54,6 +58,18 @@
             android:exported="false"
             android:label="@string/settings"
             android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.PinActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Znbed.Dialog">
+            <intent-filter>
+                <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
+                <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
         <activity
             android:name=".ui.WidgetPickerActivity"
             android:excludeFromRecents="true"

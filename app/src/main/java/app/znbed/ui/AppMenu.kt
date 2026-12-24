@@ -15,15 +15,17 @@ interface AppActions {
     fun togglePin(key: String)
     fun rename(key: String)
     fun hide(key: String)
+    fun removeShortcut(key: String)
 }
 
 /** The long-press menu: the app's own shortcuts first, then what znbed can do with it. */
 fun showAppMenu(anchor: View, key: String, pinned: Boolean, source: AppSource, actions: AppActions) {
-    val ref = source.ref(key) ?: return
+    val ref = source.ref(key)
+    if (ref == null && !source.isShortcut(key)) return
     val context = anchor.context
     val menu = PopupMenu(context, anchor).apply { menu.setGroupDividerEnabled(true) }
 
-    shortcuts(source.launcherApps, ref).forEach { s ->
+    if (ref != null) shortcuts(source.launcherApps, ref).forEach { s ->
         menu.menu.add(0, 0, 0, s.shortLabel ?: s.id).setOnMenuItemClickListener {
             attempt { source.launcherApps.startShortcut(s, null, null) }
         }
@@ -33,6 +35,10 @@ fun showAppMenu(anchor: View, key: String, pinned: Boolean, source: AppSource, a
 
     item(if (pinned) R.string.unpin else R.string.pin) { actions.togglePin(key) }
     item(R.string.rename) { actions.rename(key) }
+    if (ref == null) {
+        item(R.string.remove) { actions.removeShortcut(key) }
+        return menu.show()
+    }
     item(R.string.hide) { actions.hide(key) }
     item(R.string.app_info) { source.launcherApps.startAppDetailsActivity(ref.component, ref.user, null, null) }
     item(R.string.uninstall) {

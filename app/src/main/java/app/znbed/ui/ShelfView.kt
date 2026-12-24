@@ -19,9 +19,13 @@ import app.znbed.logic.Limits
 import app.znbed.logic.SHELF_COLUMNS
 import app.znbed.logic.Tile
 import app.znbed.logic.fitTile
+import app.znbed.logic.moveUnit
 import app.znbed.logic.placeTiles
 import app.znbed.logic.tileWidth
+import app.znbed.logic.unitOf
+import app.znbed.logic.units
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** The widgets on home. Outside edit mode nothing here can move. */
@@ -33,10 +37,13 @@ class ShelfView(context: Context, private val style: Style, private val create: 
     var onSize: (id: Int, w: Float, h: Float) -> Unit = { _, _, _ -> }
     var onHold: (id: Int) -> Unit = {}
     var onSelect: (id: Int?) -> Unit = {}
-    var onResized: (Tile) -> Unit = {}
+    var onResized: (List<Tile>) -> Unit = {}
+
+    /** Which tile of each stack is showing. */
+    var fronts: MutableMap<Int, Int> = HashMap()
 
     var editing = false
-        set(value) { field = value; if (!value) resizing = false; invalidate() }
+        set(value) { field = value; if (!value) { resizing = false; dropDrag() }; invalidate() }
     var selected: Int? = null
         set(value) { field = value; invalidate() }
 
@@ -47,6 +54,12 @@ class ShelfView(context: Context, private val style: Style, private val create: 
     private val sent = HashMap<Int, Pair<Int, Int>>()
     private val density = resources.displayMetrics.density
     private var resizing = false
+    private var dragging: Int? = null
+    private var dragX = 0f
+    private var dragY = 0f
+    private var downX = 0f
+    private var downY = 0f
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var grabX = 0f
     private var grabY = 0f
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; strokeWidth = 2 * density }
@@ -69,6 +82,7 @@ class ShelfView(context: Context, private val style: Style, private val create: 
             frame.restyle(t)
         }
         tiles = next
+        units(next).forEach { u -> if (u.size > 1 && u.none { it.id == fronts[u[0].stack] }) fronts[u[0].stack] = u[0].id }
         align = side
         requestLayout()
         invalidate()
@@ -83,27 +97,61 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         place { frame, box -> frame.layout(box.left, box.top, box.right, box.bottom) }
+        dragging?.let(::follow)
         if (!resizing) reportSizes()
     }
 
     private fun place(use: (TileFrame, Rect) -> Unit) {
         val w = (measuredWidth - paddingLeft - paddingRight) / density
         val h = (measuredHeight - paddingTop - paddingBottom) / density
-        val boxes = placeTiles(tiles, w, h, GAP, align) { limits(it).minHeight }
-        for (t in tiles) {
-            val frame = frames.getValue(t.id)
-            val b = boxes[t.id]
-            frame.visibility = if (b == null) View.INVISIBLE else View.VISIBLE
-            if (b == null) continue
-            val x = paddingLeft + (b.x * density).roundToInt()
-            val y = paddingTop + (b.y * density).roundToInt()
-            use(frame, Rect(x, y, x + (b.w * density).roundToInt(), y + (b.h * density).roundToInt()))
+        val boxes = placeTiles(tiles, w, h, GAP, align) { unitLimits(it).minHeight }
+        placed.clear()
+        for (unit in units(tiles)) {
+            val b = boxes[unit[0].id]
+            for (t in unit) {
+                val frame = frames.getValue(t.id)
+                // Everything in a stack is laid out, so the next one is ready before you swipe.
+                frame.visibility = if (b != null && isFront(t)) View.VISIBLE else View.INVISIBLE
+                if (b == null) continue
+                placed += t.id
+                val x = paddingLeft + (b.x * density).roundToInt()
+                val y = paddingTop + (b.y * density).roundToInt()
+                use(frame, Rect(x, y, x + (b.w * density).roundToInt(), y + (b.h * density).roundToInt()))
+            }
         }
+    }
+
+    private val placed = HashSet<Int>()
+
+    private fun isFront(t: Tile) = t.stack == 0 || fronts[t.stack] == t.id
+
+    /** A stack is as flexible as its fussiest widget. */
+    private fun unitLimits(tile: Tile): Limits = unitOf(tiles, tile.id).ifEmpty { listOf(tile) }.map(limits).reduce { a, b ->
+        Limits(maxOf(a.minCols, b.minCols), maxOf(a.maxCols, b.maxCols), maxOf(a.minHeight, b.minHeight), maxOf(a.maxHeight, b.maxHeight))
+    }
+
+    /** Shows the next tile of a stack. False if [id] isn't stacked. */
+    fun flip(id: Int, step: Int): Boolean {
+        val unit = unitOf(tiles, id)
+        if (unit.size < 2) return false
+        val at = unit.indexOfFirst { isFront(it) }
+        val next = unit[Math.floorMod(at + step, unit.size)]
+        fronts[next.stack] = next.id
+        frames.getValue(unit[at].id).visibility = View.INVISIBLE
+        frames.getValue(next.id).apply {
+            visibility = View.VISIBLE
+            translationX = step * width * 0.25f
+            alpha = 0f
+            animate().translationX(0f).alpha(1f).setDuration(160).start()
+        }
+        if (editing) { selected = next.id; onSelect(next.id) }
+        invalidate()
+        return true
     }
 
     private fun reportSizes() = tiles.forEach { t ->
         val f = frames.getValue(t.id)
-        if (f.visibility != View.VISIBLE) return@forEach
+        if (t.id !in placed) return@forEach
         val size = (f.width - f.paddingLeft - f.paddingRight) to (f.height - f.paddingTop - f.paddingBottom)
         if (size.first > 0 && size.second > 0 && sent.put(t.id, size) != size) {
             post { onSize(t.id, size.first / density, size.second / density) }
@@ -133,16 +181,54 @@ class ShelfView(context: Context, private val style: Style, private val create: 
                     parent.requestDisallowInterceptTouchEvent(true)
                 } else {
                     hit(e.x, e.y).let { selected = it; onSelect(it) }
+                    downX = e.x
+                    downY = e.y
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (resizing) resizeTo(e.x + grabX, e.y + grabY)
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (resizing) {
+            MotionEvent.ACTION_MOVE -> when {
+                resizing -> resizeTo(e.x + grabX, e.y + grabY)
+                dragging != null -> dragTo(e.x, e.y)
+                selected != null && hypot(e.x - downX, e.y - downY) > slop -> {
+                    val f = frames.getValue(selected!!)
+                    grabX = f.left - downX
+                    grabY = f.top - downY
+                    dragging = selected
+                    f.elevation = 8 * density
+                    parent.requestDisallowInterceptTouchEvent(true)
+                    dragTo(e.x, e.y)
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (resizing || dragging != null) onResized(tiles)
                 resizing = false
-                tiles.find { it.id == selected }?.let(onResized)
+                dropDrag()
                 requestLayout() // now tell the widget its final size
             }
         }
         return true
+    }
+
+    /** The tile follows the finger; the others make room as soon as it is over their place. */
+    private fun dragTo(x: Float, y: Float) {
+        val id = dragging ?: return
+        dragX = x + grabX
+        dragY = y + grabY
+        val all = units(tiles)
+        val from = all.indexOfFirst { u -> u.any { it.id == id } }
+        val to = all.indexOfFirst { u ->
+            val f = frames.getValue(u[0].id)
+            u[0].id in placed && x >= f.left && x <= f.right && y >= f.top && y <= f.bottom
+        }
+        if (to >= 0 && to != from) submit(moveUnit(tiles, id, to - from), align)
+        follow(id)
+        invalidate()
+    }
+
+    private fun follow(id: Int) = frames[id]?.run { translationX = dragX - left; translationY = dragY - top }
+
+    private fun dropDrag() {
+        dragging?.let(frames::get)?.run { elevation = 0f; animate().translationX(0f).translationY(0f).setDuration(120).withEndAction { this@ShelfView.invalidate() }.start() }
+        dragging = null
     }
 
     private fun resizeTo(x: Float, y: Float) {
@@ -155,9 +241,11 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
     /** Applies the nearest size the widget supports and home has room for. */
     private fun resize(wanted: Tile): Boolean {
-        val fitted = fitTile(wanted, { t -> tiles.map { if (it.id == t.id) t else it } }, limits(wanted), roomDp, GAP) ?: return false
+        val mates = unitOf(tiles, wanted.id).mapTo(HashSet()) { it.id }
+        fun with(t: Tile) = tiles.map { if (it.id in mates) it.copy(cols = t.cols, height = t.height) else it }
+        val fitted = fitTile(wanted, ::with, unitLimits(wanted), roomDp, GAP) ?: return false
         if (fitted in tiles) return false
-        submit(tiles.map { if (it.id == fitted.id) fitted else it }, align)
+        submit(with(fitted), align)
         return true
     }
 
@@ -165,8 +253,15 @@ class ShelfView(context: Context, private val style: Style, private val create: 
     private fun describe(frame: View, id: Int) {
         fun action(label: Int, change: (Tile) -> Tile) = ViewCompat.addAccessibilityAction(frame, context.getString(label)) { _, _ ->
             val tile = tiles.find { it.id == id }
-            (tile != null && resize(change(tile))).also { if (it) onResized(tiles.first { t -> t.id == id }) }
+            (tile != null && resize(change(tile))).also { if (it) onResized(tiles) }
         }
+        fun move(label: Int, step: Int) = ViewCompat.addAccessibilityAction(frame, context.getString(label)) { _, _ ->
+            val next = moveUnit(tiles, id, step)
+            (next != tiles).also { if (it) { submit(next, align); onResized(next) } }
+        }
+        move(R.string.move_back, -1)
+        move(R.string.move_on, 1)
+        ViewCompat.addAccessibilityAction(frame, context.getString(R.string.next_in_stack)) { _, _ -> flip(id, 1) }
         action(R.string.wider) { it.copy(cols = it.cols + 1) }
         action(R.string.narrower) { it.copy(cols = it.cols - 1) }
         action(R.string.taller) { it.copy(height = it.height + 24) }
@@ -176,6 +271,7 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        units(tiles).forEach { u -> if (u.size > 1 && u[0].id in placed) dots(canvas, u) }
         if (!editing) return
         tiles.forEach { t ->
             val f = frames.getValue(t.id)
@@ -183,11 +279,23 @@ class ShelfView(context: Context, private val style: Style, private val create: 
             line.style = Paint.Style.STROKE
             line.alpha = if (t.id == selected) 255 else 80
             val r = RADIUS * density
-            canvas.drawRoundRect(f.left.toFloat(), f.top.toFloat(), f.right.toFloat(), f.bottom.toFloat(), r, r, line)
+            canvas.drawRoundRect(f.x, f.y, f.x + f.width, f.y + f.height, r, r, line)
             if (t.id == selected) {
                 line.style = Paint.Style.FILL
-                canvas.drawCircle(f.right.toFloat() - 4 * density, f.bottom.toFloat() - 4 * density, 9 * density, line)
+                canvas.drawCircle(f.x + f.width - 4 * density, f.y + f.height - 4 * density, 9 * density, line)
             }
+        }
+    }
+
+    /** One dot per tile, just under the stack. */
+    private fun dots(canvas: Canvas, unit: List<Tile>) {
+        val f = frames.getValue(unit[0].id)
+        line.style = Paint.Style.FILL
+        val step = 8 * density
+        val first = f.left + f.width / 2f - step * (unit.size - 1) / 2
+        unit.forEachIndexed { i, t ->
+            line.alpha = if (isFront(t)) 230 else 90
+            canvas.drawCircle(first + i * step, f.bottom + GAP * density / 2, 2 * density, line)
         }
     }
 
@@ -206,7 +314,6 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
     /** Holds one widget: its frame, and the long press that starts editing. */
     private inner class TileFrame(context: Context, content: View) : FrameLayout(context) {
-        private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private var x = 0f
         private var y = 0f
         private var held = false
@@ -231,12 +338,28 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
             watch(e)
-            return held
+            return held || sideways(e)
+        }
+
+        private var flipped = false
+
+        /** A clear sideways swipe on a stack. Taps and vertical swipes still reach the widget. */
+        private fun sideways(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) flipped = false
+            val id = tiles.find { frames[it.id] === this }?.takeIf { it.stack != 0 }?.id ?: return false
+            val dx = e.x - x
+            if (flipped || e.actionMasked != MotionEvent.ACTION_MOVE || abs(dx) < 3 * slop || abs(dx) < 2 * abs(e.y - y)) return flipped
+            flipped = true
+            removeCallbacks(hold)
+            parent.requestDisallowInterceptTouchEvent(true)
+            flip(id, if (dx < 0) 1 else -1)
+            return true
         }
 
         @SuppressLint("ClickableViewAccessibility") // holding is also an accessibility action
         override fun onTouchEvent(e: MotionEvent): Boolean {
             watch(e)
+            sideways(e)
             return true
         }
 

@@ -1,7 +1,6 @@
 package app.znbed.data
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
@@ -60,15 +59,15 @@ class IconStore(
     }
 
     private fun draw(app: AppEntry, prefix: String, file: File): Bitmap? {
-        val ref = source.ref(app.key) ?: return null
-        val own = source.launcherApps.resolveActivity(Intent().setComponent(ref.component), ref.user)?.getIcon(0) ?: return null
+        val user = source.user(app.key) ?: return null
+        val own = source.icon(app.key) ?: return null
         val plain = when {
             look == Icons.ORIGINAL -> Icons.original(own, sizePx)
-            else -> pack?.first?.draw(ref.component, own, sizePx) ?: Icons.calm(own, sizePx, app.label)
+            else -> source.ref(app.key)?.let { pack?.first?.draw(it.component, own, sizePx) } ?: Icons.calm(own, sizePx, app.label)
         }
         // Work apps keep their badge in every style.
-        val bitmap = if (ref.user == Process.myUserHandle()) plain else
-            Icons.original(context.packageManager.getUserBadgedIcon(BitmapDrawable(context.resources, plain), ref.user), sizePx)
+        val bitmap = if (user == Process.myUserHandle()) plain else
+            Icons.original(context.packageManager.getUserBadgedIcon(BitmapDrawable(context.resources, plain), user), sizePx)
         dir.listFiles { f -> f.name.startsWith(prefix) }?.forEach { it.delete() }
         try {
             file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }

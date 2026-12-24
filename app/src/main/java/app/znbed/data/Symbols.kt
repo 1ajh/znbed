@@ -2,6 +2,7 @@ package app.znbed.data
 
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -30,8 +31,7 @@ class Symbols private constructor(private val size: Int) {
     }
 
     private fun layer(d: Drawable?): (android.graphics.Canvas) -> Unit = { c ->
-        // Icon layers have a 25% bleed on each side; a little more zoom keeps symbols legible.
-        val bleed = size * 3 / 10
+        val bleed = size / 4 // icon layers are drawn 25% past what you see, on each side
         d?.run { setBounds(-bleed, -bleed, size + bleed, size + bleed); draw(c) }
     }
 
@@ -61,6 +61,25 @@ class Symbols private constructor(private val size: Int) {
         val onPlate = standsOut(whole) { if (Color.alpha(whole[it]) > 128) edge else whole[it] }
         return if (shape.count { it > 0.5f } > shape.size * 0.55f) onPlate.takeIfSensible() ?: shape.takeIfSensible()
         else shape.takeIfSensible() ?: onPlate.takeIfSensible()
+    }
+
+    /** The symbol centered and at the same size as every other, whatever size its icon drew it. */
+    private fun fit(mask: FloatArray, out: Int): Bitmap {
+        val px = IntArray(mask.size) { if (inDisc[it]) Color.argb((mask[it] * 255).toInt(), 255, 255, 255) else 0 }
+        val picture = Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+        val used = mask.indices.filter { inDisc[it] && mask[it] > 0.4f }
+        val left = used.minOf { it % size }
+        val right = used.maxOf { it % size } + 1
+        val top = used.minOf { it / size }
+        val bottom = used.maxOf { it / size } + 1
+        val w = (right - left).toFloat()
+        val h = (bottom - top).toFloat()
+        val scale = minOf(SIDE * out / max(w, h), DIAGONAL * out / hypot(w, h))
+        return Icons.bitmap(out) { c ->
+            c.translate(out / 2f, out / 2f)
+            c.scale(scale, scale)
+            c.drawBitmap(picture, -(left + right) / 2f, -(top + bottom) / 2f, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+        }
     }
 
     private fun FloatArray?.takeIfSensible() = this?.takeIf(::sensible)
@@ -104,9 +123,10 @@ class Symbols private constructor(private val size: Int) {
 
     companion object {
         /** Null if the icon has nothing that stands out, such as a photo or a plain color. */
-        fun of(icon: Drawable, size: Int): Bitmap? = Symbols(size).find(icon)?.let { mask ->
-            val px = IntArray(mask.size) { Color.argb((mask[it] * 255).toInt(), 255, 255, 255) }
-            Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
-        }
+        fun of(icon: Drawable, size: Int): Bitmap? = Symbols(size * 2).run { find(icon)?.let { fit(it, size) } }
+
+        /** Share of the disc a symbol takes, so all of them look equally big. */
+        private const val SIDE = 0.56f
+        private const val DIAGONAL = 0.72f
     }
 }

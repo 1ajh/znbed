@@ -20,6 +20,7 @@ import app.znbed.logic.Limits
 import app.znbed.logic.SHELF_COLUMNS
 import app.znbed.logic.Tile
 import app.znbed.logic.colsFor
+import app.znbed.logic.without
 import kotlin.math.ceil
 
 /** Everything znbed asks of Android's widget system. Listens only while home is on screen. */
@@ -98,6 +99,12 @@ class Widgets(private val context: Context) {
         val options = if (Build.VERSION.SDK_INT < 34) null else ActivityOptions.makeBasic()
             .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
         host.startAppWidgetConfigureActivityForResult(activity, id, 0, request, options)
+    }
+
+    /** App widgets belong to one phone, so a backup keeps only those that are still set up here. And how many it dropped. */
+    fun keepKnown(config: Config): Pair<Config, Int> {
+        val gone = config.tiles.filter { it.id >= 0 && info(it.id)?.provider?.flattenToString() != it.provider }
+        return config.copy(tiles = gone.fold(config.tiles) { left, t -> without(left, t.id) }) to gone.size
     }
 
     /** Frees widgets that are no longer on home. */

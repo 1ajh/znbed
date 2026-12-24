@@ -1,0 +1,251 @@
+package app.znbed.ui
+
+import android.content.Intent
+import android.os.Process
+import android.provider.AlarmClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import app.znbed.data.Backdrop
+import app.znbed.data.Config
+import app.znbed.data.Event
+import app.znbed.data.Icons
+import app.znbed.data.Ink
+import app.znbed.data.Look
+import app.znbed.data.SwipeDown
+import app.znbed.data.Tidbits
+import app.znbed.logic.*
+import org.json.JSONException
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import java.time.LocalDate
+import java.time.ZoneId
+
+class FeatureTest : HomeTest() {
+    private fun all(v: View): List<View> = listOf(v) + if (v is ViewGroup) (0 until v.childCount).flatMap { all(v.getChildAt(it)) } else emptyList()
+    private fun text(root: View, s: String) = all(root).filterIsInstance<TextView>().first { it.text.toString() == s && it.isShown }
+    private fun says(root: View, s: String) = all(root).first { it.contentDescription?.toString() == s }
+    private fun drag(x1: Float, y1: Float, x2: Float, y2: Float) {
+        touch(android.view.MotionEvent.ACTION_DOWN, x1, y1)
+        for (i in 1..4) touch(android.view.MotionEvent.ACTION_MOVE, x1 + (x2 - x1) * i / 4, y1 + (y2 - y1) * i / 4)
+        touch(android.view.MotionEvent.ACTION_UP, x2, y2)
+        idle(400)
+    }
+
+    private fun center(id: Int): Pair<Float, Float> {
+        val at = IntArray(2).also(home.shelf::getLocationInWindow)
+        val f = home.shelf.frame(id)!!
+        return at[0] + f.left + f.width / 2f to at[1] + f.top + f.height / 2f
+    }
+
+    // --- stacks ---
+
+    @Test fun stackingLogic() {
+        val a = Tile(1, "a", 2, 60); val b = Tile(2, "b", 3, 100); val c = Tile(3, "c", 6, 80)
+        val two = stackOnto(listOf(a, b, c), 1, 2)
+        assertEquals(listOf(2, 1, 3), two.map { it.id })
+        assertEquals("both get the larger size", listOf(3 to 100, 3 to 100), two.take(2).map { it.cols to it.height })
+        assertEquals("a stack takes one place", 100f + 8 + 80, wantedHeight(two, 8f))
+        assertEquals(setOf(2, 3), placeTiles(two, 300f, 500f, 8f, Align.LEFT) { 40 }.keys)
+        val three = stackOnto(two, 3, 1)
+        assertEquals(1, units(three).size)
+        assertEquals("stacking on itself changes nothing", three, stackOnto(three, 3, 1))
+        assertEquals(listOf(0, 0), unstack(two, 1).take(2).map { it.stack })
+        assertTrue("no stack of one is left behind", without(two, 2).all { it.stack == 0 })
+        assertEquals(listOf(3, 2, 1), moveUnit(two, 3, -1).map { it.id })
+        assertEquals("can't move past the end", two, moveUnit(two, 3, 1))
+    }
+
+    @Test fun swipingAStackSwitchesAndNeverOpensAnything() {
+        home.addOwn(Own.WEATHER)
+        home.addOwn(Own.NOTE)
+        idle(300)
+        text(root, "Stack").performClick()
+        idle(300)
+        assertEquals(1, units(app().config.tiles).size)
+        text(root, "Done").performClick()
+        assertTrue(home.shelf.frame(NOTE_ID)!!.isShown)
+        val (x, y) = center(NOTE_ID)
+        drag(x + 150, y, x - 150, y)
+        assertTrue(home.shelf.frame(WEATHER_ID)!!.isShown)
+        assertTrue(!home.shelf.frame(NOTE_ID)!!.isShown)
+        assertNull("the swipe wasn't a tap", shadowOf(home).nextStartedActivity)
+        drag(x - 150, y, x + 150, y)
+        assertTrue(home.shelf.frame(NOTE_ID)!!.isShown)
+        shot("stack")
+        // Removing one leaves the other on its own.
+        home.addOwn(Own.NOTE)
+        text(root, "Remove").performClick()
+        idle(300)
+        assertEquals(listOf(WEATHER_ID to 0), app().config.tiles.map { it.id to it.stack })
+        assertTrue(home.shelf.frame(WEATHER_ID)!!.isShown)
+    }
+
+    @Test fun draggingReorders() {
+        home.addOwn(Own.WEATHER)
+        home.addOwn(Own.NOTE)
+        idle(300)
+        val (x, y) = center(NOTE_ID)
+        val (_, top) = center(WEATHER_ID)
+        drag(x, y, x, top - 30)
+        assertEquals(listOf(NOTE_ID, WEATHER_ID), app().config.tiles.map { it.id })
+        assertEquals("it settles into place", 0f, home.shelf.frame(NOTE_ID)!!.translationY)
+        text(root, "Done").performClick()
+        val before = app().config.tiles
+        val (nx, ny) = center(NOTE_ID)
+        drag(nx, ny, nx, ny + 200)
+        assertEquals("only while editing", before, app().config.tiles)
+    }
+
+    // --- own widgets ---
+
+    @Test fun aNoteIsKept() {
+        home.addOwn(Own.NOTE)
+        text(root, "Done").performClick()
+        app().save(app().config.copy(note = "Milk\nBring the charger"))
+        use(Look())
+        assertEquals("Milk\nBring the charger", all(root).filterIsInstance<NoteView>().single().text.toString())
+        assertEquals(app().config, Config.fromJson(app().config.toJson()))
+    }
+
+    @Test fun eventsReadNaturally() {
+        val zone = ZoneId.systemDefault()
+        val noon = LocalDate.of(2026, 12, 24).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+        val h = 3_600_000L
+        assertEquals("2:30 PM", whenText(home, noon + 5 * h / 2, false, noon))
+        assertEquals("Now", whenText(home, noon - h, false, noon))
+        assertEquals("Tomorrow 9:00 AM", whenText(home, noon + 21 * h, false, noon))
+        assertEquals("Today", whenText(home, noon - 12 * h, true, noon))
+        assertEquals("Sat", whenText(home, noon + 36 * h, true, noon))
+        // Midnight in UTC is still that day where you are, on both sides of the world.
+        val utc = LocalDate.of(2026, 12, 25).atStartOfDay(java.time.ZoneOffset.UTC).toInstant().toEpochMilli()
+        for (z in listOf("America/Los_Angeles", "Pacific/Auckland", "Europe/Berlin").map(ZoneId::of))
+            assertEquals(LocalDate.of(2026, 12, 25), java.time.Instant.ofEpochMilli(Tidbits.local(utc, true, z)).atZone(z).toLocalDate())
+    }
+
+    // --- pins, backup, shortcuts ---
+
+    @Test fun pinsCanBeReordered() {
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        val content = s.findViewById<ViewGroup>(android.R.id.content)
+        s.show(SettingsActivity.Page.PINS)
+        says(content, "Move Discord up").performClick()
+        assertEquals("an app that is away keeps its pin", listOf(key("Discord"), key("Firefox"), "com.gone/.Main#0"), app().config.pins)
+        assertTrue("already first", !says(content, "Move Discord up").isEnabled)
+        says(content, "Unpin Firefox").performClick()
+        assertEquals(listOf(key("Discord"), "com.gone/.Main#0"), app().config.pins)
+    }
+
+    @Test fun fillingWithMostUsedIsOptional() {
+        app().save(app().config.copy(auto = listOf(key("Zoom")), autoAt = System.currentTimeMillis()))
+        use(Look())
+        assertEquals(3, home.topRows.childCount)
+        app().save(app().config.copy(fill = false))
+        use(Look(bold = true))
+        assertEquals(2, home.topRows.childCount)
+    }
+
+    @Test fun aBackupRestoresAndNonsenseIsRefused() {
+        val full = app().config.copy(note = "hi", fill = false, tiles = listOf(Tile(NOTE_ID, "znbed", 6, 72, stack = 1), Tile(7, "com.x/.W", 6, 72, stack = 1)),
+            look = Look(ink = Ink.MINT, backdrop = Backdrop.DIMMED, swipeDown = SwipeDown.SEARCH, events = true, alarm = false))
+        assertEquals(full, Config.fromBackup(full.toJson()))
+        val (kept, lost) = app().widgets.keepKnown(full)
+        assertEquals(1, lost)
+        assertEquals("a widget from another phone is dropped, and its stack with it", listOf(NOTE_ID to 0), kept.tiles.map { it.id to it.stack })
+        for (bad in listOf("{}", "[]", "", "{\"version\":1}", "{\"look\":{}}", "hello"))
+            assertThrows(JSONException::class.java) { Config.fromBackup(bad) }
+    }
+
+    @Test fun shortcutNamesSurviveOddIds() {
+        val user = Process.myUserHandle()
+        for (id in listOf("a", "https://x.com/a#b/c", "with space#0")) {
+            val s = android.content.pm.ShortcutInfo.Builder(home, id).setShortLabel("x").setIntent(Intent("x")).build()
+            val ref = app().source.shortcut(app().source.shortcutKey(s))!!
+            assertEquals(id, ref.id)
+            assertEquals(home.packageName, ref.pkg)
+            assertEquals(user, ref.user)
+        }
+        assertNull(app().source.shortcut(key("Zoom")))
+        assertNull(app().source.ref("shortcut:com.x/id#0"))
+    }
+
+    // --- home ---
+
+    @Test fun tappingTheClockOpensAlarmsButNotFromTheRail() {
+        val clock = (home.topRows.parent as ViewGroup).getChildAt(0)
+        touch(android.view.MotionEvent.ACTION_DOWN, railX, railY(0.5f))
+        clock.performClick()
+        assertNull(shadowOf(home).nextStartedActivity)
+        touch(android.view.MotionEvent.ACTION_UP, railX, railY(0.5f))
+        idle(1000)
+        clock.performClick()
+        assertEquals(AlarmClock.ACTION_SHOW_ALARMS, shadowOf(home).nextStartedActivity.action)
+    }
+
+    @Test fun searchOffersTheWebOnlyWhenNoAppMatches() {
+        home.searchButton.performClick()
+        home.query.setText("fire")
+        assertTrue(all(root).filterIsInstance<TextView>().none { it.isShown && it.text.startsWith("Search the web") })
+        home.query.setText("weather oslo")
+        idle(100)
+        text(root, "Search the web for “weather oslo”").performClick()
+        val sent = shadowOf(home).nextStartedActivity
+        assertEquals(Intent.ACTION_WEB_SEARCH, sent.action)
+        assertEquals("weather oslo", sent.getStringExtra("query"))
+    }
+
+    @Test fun otherAlphabetsGetTheirOwnLetters() {
+        assertEquals('Я', sectionOf("Яндекс"))
+        assertEquals('Ω', sectionOf("ωmega"))
+        assertEquals('E', sectionOf("Écran"))
+        assertEquals(OTHER, sectionOf("微信"))
+        assertEquals(OTHER, sectionOf("1Password"))
+        val sorted = sortApps(listOf("Яндекс", "Zoom", "1Password", "Apple").map { AppEntry(it, it, "") }).map { it.label }
+        assertEquals(listOf("1Password", "Apple", "Zoom", "Яндекс"), sorted)
+    }
+
+    @Test fun symbolsAreAllTheSameSize() {
+        val sizes = listOf(12f, 25f, 40f).map { r ->
+            val icon = android.graphics.drawable.AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLUE), object : android.graphics.drawable.Drawable() {
+                override fun draw(c: android.graphics.Canvas) {
+                    c.drawRect(bounds.exactCenterX() - bounds.width() * r / 200, bounds.exactCenterY() - bounds.width() * r / 200,
+                        bounds.exactCenterX() + bounds.width() * r / 200, bounds.exactCenterY() + bounds.width() * r / 200, android.graphics.Paint().apply { color = -1 })
+                }
+                override fun setAlpha(a: Int) = Unit
+                override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
+                @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            })
+            val b = app.znbed.data.Symbols.of(icon, 90)!!
+            (0 until 90).count { android.graphics.Color.alpha(b.getPixel(it, 45)) > 128 }
+        }
+        assertTrue("$sizes", sizes.max() - sizes.min() <= 2)
+    }
+
+    @Test fun screens() {
+        fakeIcons(30, Icons.CALM)
+        val now = System.currentTimeMillis()
+        app().save(app().config.copy(note = "Charger, passport\nCall the landlord", pins = names.take(6).map(::key)))
+        use(Look(font = "nunito", ink = Ink.SAND))
+        home.addOwn(Own.AGENDA)
+        home.addOwn(Own.NOTE)
+        idle(300)
+        all(root).filterIsInstance<AgendaView>().single().show(listOf(
+            Event(1, "Dentist", now + 3_600_000, now + 7_200_000, false), Event(2, "Grandma's birthday, bring the cake", now + 90_000_000, now + 91_000_000, true),
+            Event(3, "Standup", now + 100_000_000, now + 101_000_000, false)), now, "")
+        shot("own-edit")
+        text(root, "Done").performClick()
+        shot("own")
+        assertNotEquals(0, home.shelf.childCount)
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        for (p in listOf(SettingsActivity.Page.MAIN, SettingsActivity.Page.COLOR, SettingsActivity.Page.HOME, SettingsActivity.Page.PINS, SettingsActivity.Page.BACKUP)) {
+            s.show(p)
+            shot("settings-${p.name.lowercase()}", s.findViewById<ViewGroup>(android.R.id.content).getChildAt(0))
+        }
+    }
+}
