@@ -8,8 +8,8 @@ android {
         applicationId = "app.znbed"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4"
     }
     buildTypes {
         debug { applicationIdSuffix = ".debug" }

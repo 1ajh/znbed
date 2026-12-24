@@ -7,8 +7,8 @@ enum class TextSize(val row: Float, val clock: Float) { SMALL(15f, 44f), MEDIUM(
 /** Row and icon sizes in dp. 48dp is the smallest row that is still easy to hit. */
 enum class Spacing(val row: Int, val icon: Int) { COMPACT(48, 30), COZY(54, 36), ROOMY(60, 42) }
 
-/** Space in dp under the last letter. */
-enum class RailHeight(val gap: Int) { LOW(20), MIDDLE(72), HIGH(140) }
+/** Space in dp under the last letter. The settings button sits in it, so it is never less than 72. */
+enum class RailHeight(val gap: Int) { MIDDLE(72), HIGH(140) }
 
 data class Look(
     val font: String = Fonts.SYSTEM,

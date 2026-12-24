@@ -193,7 +193,7 @@ class LetterRailView(context: Context, private val style: Style) : View(context)
 
     companion object {
         const val TAP_GUARD_MS = 150L
-        private const val CENTER_DP = 30
+        const val CENTER_DP = 30
         private const val BUBBLE = 0xFF333333.toInt()
     }
 }

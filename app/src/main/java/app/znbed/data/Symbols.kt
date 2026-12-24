@@ -1,0 +1,112 @@
+package app.znbed.data
+
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.sqrt
+
+/**
+ * Finds the symbol in any app icon, as a white picture that differs only in opacity. Apps that
+ * ship a single-color symbol use it. For the rest, the symbol is whatever stands out from the
+ * icon's own background.
+ */
+class Symbols private constructor(private val size: Int) {
+    private val inDisc = BooleanArray(size * size) { radius(it) <= 1f }
+    private val discArea = inDisc.count { it }
+
+    private fun radius(i: Int): Float {
+        val c = (size - 1) / 2f
+        return hypot(i % size - c, i / size - c) / (size / 2f)
+    }
+
+    private fun pixels(draw: (android.graphics.Canvas) -> Unit): IntArray {
+        val b = Icons.bitmap(size, draw)
+        return IntArray(size * size).also { b.getPixels(it, 0, size, 0, 0, size, size) }
+    }
+
+    private fun layer(d: Drawable?): (android.graphics.Canvas) -> Unit = { c ->
+        // Icon layers have a 25% bleed on each side; a little more zoom keeps symbols legible.
+        val bleed = size * 3 / 10
+        d?.run { setBounds(-bleed, -bleed, size + bleed, size + bleed); draw(c) }
+    }
+
+    private fun find(icon: Drawable): FloatArray? {
+        val adaptive = icon as? AdaptiveIconDrawable
+        if (Build.VERSION.SDK_INT >= 33) adaptive?.monochrome?.let { own ->
+            opacity(pixels(layer(own.mutate()))).takeIf(::sensible)?.let { return it }
+        }
+        if (adaptive != null) {
+            val back = pixels(layer(adaptive.background))
+            val whole = pixels { layer(adaptive.background)(it); layer(adaptive.foreground)(it) }
+            val rim = average(whole) { radius(it) in 0.8f..0.95f }
+            return standsOut(whole) { back[it] }.takeIfSensible()
+                ?: standsOut(whole) { rim }.takeIfSensible()
+                ?: opacity(pixels(layer(adaptive.foreground))).takeIfSensible()
+        }
+        val whole = pixels { icon.setBounds(0, 0, size, size); icon.draw(it) }
+        val shape = opacity(whole)
+        val step = max(1, size / 16)
+        fun solid(x: Int, y: Int) = x in 0 until size && y in 0 until size && Color.alpha(whole[y * size + x]) > 128
+        val edge = average(whole) { i ->
+            val x = i % size
+            val y = i / size
+            solid(x, y) && !(solid(x - step, y) && solid(x + step, y) && solid(x, y - step) && solid(x, y + step))
+        }
+        // An old-style icon is either a symbol on a plate, or a loose shape that is the symbol itself.
+        val onPlate = standsOut(whole) { if (Color.alpha(whole[it]) > 128) edge else whole[it] }
+        return if (shape.count { it > 0.5f } > shape.size * 0.55f) onPlate.takeIfSensible() ?: shape.takeIfSensible()
+        else shape.takeIfSensible() ?: onPlate.takeIfSensible()
+    }
+
+    private fun FloatArray?.takeIfSensible() = this?.takeIf(::sensible)
+
+    /** Neither almost nothing nor a blob that fills the disc. */
+    private fun sensible(mask: FloatArray) = mask.indices.count { inDisc[it] && mask[it] > 0.4f } in discArea / 50..discArea * 7 / 10
+
+    private fun opacity(px: IntArray) = FloatArray(px.size) { Color.alpha(px[it]) / 255f }
+
+    private fun average(px: IntArray, use: (Int) -> Boolean): Int {
+        val sum = LongArray(3)
+        var n = 0
+        for (i in px.indices) if (use(i) && Color.alpha(px[i]) > 128) {
+            sum[0] += Color.red(px[i]).toLong(); sum[1] += Color.green(px[i]).toLong(); sum[2] += Color.blue(px[i]).toLong(); n++
+        }
+        return if (n == 0) 0 else Color.rgb((sum[0] / n).toInt(), (sum[1] / n).toInt(), (sum[2] / n).toInt())
+    }
+
+    /** Opacity from how far each pixel is from its background. Different colors keep slightly different tones. */
+    private fun standsOut(px: IntArray, back: (Int) -> Int): FloatArray? {
+        val far = FloatArray(px.size) { distance(px[it], back(it)) }
+        val sorted = far.filterIndexed { i, _ -> inDisc[i] }.sorted()
+        val top = sorted[(sorted.size * 0.995f).toInt().coerceAtMost(sorted.lastIndex)]
+        if (top < 16) return null
+        // Symbols have edges. A photo or gradient fades instead, and would come out as a smear.
+        if (far.indices.count { inDisc[it] && far[it] / top in 0.22f..0.48f } > discArea * 0.25f) return null
+        return FloatArray(px.size) {
+            val d = (far[it] / top).coerceAtMost(1f)
+            val t = ((d - 0.2f) / 0.3f).coerceIn(0f, 1f) // drops shadows and faint texture
+            t * t * (3 - 2 * t) * (0.5f + 0.5f * d)
+        }
+    }
+
+    private fun distance(a: Int, b: Int): Float {
+        fun part(c: Int, v: Int) = v * Color.alpha(c) / 255f
+        val r = part(a, Color.red(a)) - part(b, Color.red(b))
+        val g = part(a, Color.green(a)) - part(b, Color.green(b))
+        val u = part(a, Color.blue(a)) - part(b, Color.blue(b))
+        return max(sqrt(r * r + g * g + u * u), abs(Color.alpha(a) - Color.alpha(b)).toFloat())
+    }
+
+    companion object {
+        /** Null if the icon has nothing that stands out, such as a photo or a plain color. */
+        fun of(icon: Drawable, size: Int): Bitmap? = Symbols(size).find(icon)?.let { mask ->
+            val px = IntArray(mask.size) { Color.argb((mask[it] * 255).toInt(), 255, 255, 255) }
+            Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+        }
+    }
+}

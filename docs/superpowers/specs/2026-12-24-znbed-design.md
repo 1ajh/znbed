@@ -22,7 +22,7 @@ Based on your current setup: black background, large clock, six apps, letters on
  00:52
  Thu, Dec 24 · 50% · 41° Cloudy
  ┌──────────┐ ┌──────────┐
- │ Duolingo │ │ 41°      │
+ │ Finch    │ │ 41°      │
  │          │ │ 38 36 35 │
  └──────────┘ └──────────┘       ★
  (o) Firefox                     A
@@ -52,6 +52,12 @@ Based on your current setup: black background, large clock, six apps, letters on
 - Letters: at most 56% of the height, 72dp above the bottom by default (low, middle, high). Drifting inward with a thumb arc no longer locks; only a move past about 42% of the width does.
 - Icons: calm (default, light symbol on a dark disc), original, none, or any Nova/ADW icon pack. Apps a pack misses use its frame, or calm.
 - Accessibility: letters act as a slider for screen readers, named screens and actions, a longer Undo if Android is set to give more time, bold, high contrast, huge text, and layouts that hold up at 200% system font size.
+
+### Changes in version 0.4
+
+- Calm icons are one color for every app. The app's own symbol is used where it exists; otherwise znbed finds what stands out from the icon's background, and falls back to the first letter.
+- Settings is a short menu with a page per topic, controls in thumb reach, and the preview on pages that change the look.
+- The settings button sits under the last letter, in line with search. Letter height is normal or high.
 
 ## Widgets
 
@@ -106,7 +112,7 @@ Your rail has about 25 letters in a narrow strip, so each one is a tiny target. 
 - App widgets reconnect whenever home appears and show their latest content.
 - There are no scheduled jobs, alarms, wake locks or services.
 
-**Limit:** Android doesn't let a launcher force another app to fetch new data. If Duolingo is battery-restricted, its own widget may still lag.
+**Limit:** Android doesn't let a launcher force another app to fetch new data. If Finch is battery-restricted, its own widget may still lag.
 
 Weather comes from Open-Meteo: no key, free for non-commercial use, credit required (shown in settings). Use approximate location, rounded before sending, or a typed city. If znbed is ever sold, this needs a paid plan or another provider.
 
@@ -149,7 +155,7 @@ Each step ends with something installed and checked on your phone.
 |---|---|---|
 | 0. Setup | Android SDK, project, repo | An empty app runs as the home app |
 | 1. Core | App list, rail, top apps, search | You can use it for a day; 50 rough rail slides open no apps |
-| 2. App widgets | Shelf, sizing, stacks, tile styles | Duolingo and four other widgets resize without scaling, clipping or crashes |
+| 2. App widgets | Shelf, sizing, stacks, tile styles | Finch and four other widgets resize without scaling, clipping or crashes |
 | 3. Own widgets | Clock, weather, battery, alarm, calendar, note | Weather is right after hours idle, offline and reconnecting |
 | 4. Customization | Edit mode, undo, themes, icon packs, JSON | Your current look can be recreated; export and import match |
 | 5. Tuning | Baseline profile, battery and speed checks | All targets above are met or the misses are reported |
@@ -158,6 +164,6 @@ Automated tests cover rail selection, tile fitting, weather age, top-app ranking
 
 **Risks to test early**
 
-- Duolingo's widget may support few sizes. Try it at the start of step 2.
+- Finch's widget may support few sizes. Try it at the start of step 2.
 - Opening the notification shade by swipe relies on an unofficial Android call. If your phone blocks it, that gesture will be removed.
 - With gesture navigation, the rail can compete with the back swipe. Your screenshot shows button navigation, so this doesn't affect you now.

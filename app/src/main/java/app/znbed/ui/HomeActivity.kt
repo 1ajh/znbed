@@ -60,6 +60,8 @@ class HomeActivity : Activity(), AppActions {
         private set
     lateinit var searchButton: View
         private set
+    lateinit var settingsButton: View
+        private set
 
     private val app get() = application as ZnbedApp
     private val config get() = app.config
@@ -221,6 +223,7 @@ class HomeActivity : Activity(), AppActions {
         homePane.visibility = if (next == Mode.HOME) View.VISIBLE else View.INVISIBLE
         listPane.visibility = if (next == Mode.HOME) View.INVISIBLE else View.VISIBLE
         query.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
+        settingsButton.visibility = if (next == Mode.HOME) View.VISIBLE else View.GONE
         rail.visibility = if (next == Mode.SEARCH) View.GONE else View.VISIBLE
         if (next != Mode.LIST) {
             rail.selected = null
@@ -339,6 +342,13 @@ class HomeActivity : Activity(), AppActions {
             onRelease = { if (mode == Mode.HOME) selected = null }
         }
         undoBar = buildUndo()
+        settingsButton = ImageView(context).apply {
+            setImageResource(R.drawable.ic_settings)
+            scaleType = ImageView.ScaleType.CENTER
+            contentDescription = getString(R.string.settings)
+            Style.touchable(this)
+            setOnClickListener { openSettings() }
+        }
 
         swipesEnabled = { mode == Mode.HOME }
         onSwipeUp = { show(Mode.SEARCH) }
@@ -346,6 +356,12 @@ class HomeActivity : Activity(), AppActions {
         addView(homePane, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(listPane, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(rail, FrameLayout.LayoutParams(dp(Style.RAIL_DP), MATCH_PARENT, if (style.look.railLeft) Gravity.LEFT else Gravity.RIGHT))
+        // Under the last letter, in line with the search bar.
+        val side = if (style.look.railLeft) Gravity.LEFT else Gravity.RIGHT
+        addView(settingsButton, FrameLayout.LayoutParams(dp(BAR_DP), dp(BAR_DP), Gravity.BOTTOM or side).apply {
+            val edge = dp(LetterRailView.CENTER_DP - BAR_DP / 2)
+            setMargins(edge, 0, edge, dp(BAR_GAP_DP))
+        })
         // Covers the search bar, never the rail or an app.
         addView(undoBar, FrameLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP), Gravity.BOTTOM).apply {
             setMargins(style.left, 0, style.right, dp(BAR_GAP_DP))
@@ -382,24 +398,13 @@ class HomeActivity : Activity(), AppActions {
             setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
             setOnClickListener { if (!rail.blocksTaps) show(Mode.SEARCH) }
         }
-        val settings = ImageView(context).apply {
-            setImageResource(R.drawable.ic_settings)
-            scaleType = ImageView.ScaleType.CENTER
-            contentDescription = getString(R.string.settings)
-            Style.touchable(this)
-            setOnClickListener { openSettings() }
-        }
-        val bar = LinearLayout(context).apply {
-            addView(searchButton, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
-            addView(settings, LinearLayout.LayoutParams(dp(48), MATCH_PARENT))
-        }
 
         addView(aligned(style.clock(style.look.text.clock, "h:mm", "HH:mm")), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16) })
         addView(aligned(style.clock(15f, "EEE, MMM d", "EEE, MMM d")))
         addView(aligned(setHome))
         addView(filler, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(topRows, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)).apply { setMargins(style.left, dp(8), style.right, dp(BAR_GAP_DP)) })
+        addView(searchButton, LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)).apply { setMargins(style.left, dp(8), style.right, dp(BAR_GAP_DP)) })
         setOnLongClickListener { openSettings(); true }
     }
 

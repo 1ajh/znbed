@@ -30,7 +30,7 @@ class IconStore(
 
     /** A pack that was uninstalled falls back to calm icons. */
     private val pack by lazy { if (look.startsWith(Icons.PACK)) IconPack.open(context, look.removePrefix(Icons.PACK), installed) else null }
-    private val style by lazy { Integer.toHexString("$look${pack?.second}".hashCode()) }
+    private val style by lazy { Integer.toHexString("$look${pack?.second}|${Icons.DRAWING}".hashCode()) }
 
     fun ready(app: AppEntry): Bitmap? = memory.get(id(app))
 
@@ -64,7 +64,7 @@ class IconStore(
         val own = source.launcherApps.resolveActivity(Intent().setComponent(ref.component), ref.user)?.getIcon(0) ?: return null
         val plain = when {
             look == Icons.ORIGINAL -> Icons.original(own, sizePx)
-            else -> pack?.first?.draw(ref.component, own, sizePx) ?: Icons.calm(own, sizePx)
+            else -> pack?.first?.draw(ref.component, own, sizePx) ?: Icons.calm(own, sizePx, app.label)
         }
         // Work apps keep their badge in every style.
         val bitmap = if (ref.user == Process.myUserHandle()) plain else

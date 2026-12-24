@@ -164,15 +164,15 @@ class HomeActivityTest {
     private fun fakeIcons(sizeDp: Int, look: String) {
         val px = (sizeDp * home.resources.displayMetrics.density).toInt()
         val dir = File(home.cacheDir, "icons").apply { mkdirs() }
-        val style = Integer.toHexString("${look}null".hashCode())
+        val style = Integer.toHexString("${look}null|${Icons.DRAWING}".hashCode())
         names.forEachIndexed { i, n ->
-            val b = if (look == Icons.CALM) Icons.calm(sample(i), px) else Icons.original(sample(i), px)
+            val b = if (look == Icons.CALM) Icons.calm(sample(i), px, n) else Icons.original(sample(i), px)
             File(dir, Integer.toHexString(key(n).hashCode()) + "-1-$px-$style.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
         }
     }
 
     @Test fun calmIconsHaveNoColorAndOneShape() = names.indices.forEach { i ->
-        val b = Icons.calm(sample(i), 90)
+        val b = Icons.calm(sample(i), 90, "App")
         for (x in 0 until 90) for (y in 0 until 90) {
             val c = b.getPixel(x, y)
             assertTrue("color at $x,$y", maxOf(Color.red(c), Color.green(c), Color.blue(c)) - minOf(Color.red(c), Color.green(c), Color.blue(c)) <= 3)
@@ -184,11 +184,13 @@ class HomeActivityTest {
     /** Whatever an app's icon looks like, its symbol must stand out from the dark disc. */
     @Test fun calmSymbolsAreAlwaysVisible() = listOf(Color.BLACK, Color.WHITE, Color.BLUE, Color.RED, Color.YELLOW).forEach { c ->
         val shape = android.graphics.drawable.InsetDrawable(ColorDrawable(c), 0.4f)
-        val b = Icons.calm(AdaptiveIconDrawable(ColorDrawable(Color.GREEN), shape), 90)
+        val b = Icons.calm(AdaptiveIconDrawable(ColorDrawable(Color.GREEN), shape), 90, "App")
         assertTrue("symbol", Color.red(b.getPixel(45, 45)) > 180)
         assertTrue("disc", Color.red(b.getPixel(45, 8)) < 60)
-        val full = Icons.calm(ColorDrawable(c), 90)
-        assertTrue("full picture glares", Color.red(full.getPixel(45, 45)) <= 200)
+        // Nothing to find in a plain color: its letter instead.
+        val plain = Icons.calm(ColorDrawable(c), 90, "I")
+        assertTrue("letter", Color.red(plain.getPixel(45, 45)) > 180)
+        assertTrue("disc", Color.red(plain.getPixel(10, 45)) < 60)
     }
 
     @Test fun missingIconPackFallsBack() {
@@ -253,6 +255,7 @@ class HomeActivityTest {
         touch(MotionEvent.ACTION_UP, railX, railY(0.5f))
         shot("huge-list")
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        settings.show(SettingsActivity.Page.TEXT)
         shot("huge-settings", settings.findViewById<ViewGroup>(android.R.id.content).getChildAt(0))
     }
 
@@ -265,7 +268,7 @@ class HomeActivityTest {
             idle(100)
             assertEquals(8, home.topRows.childCount)
             shownPins().forEach { assertTrue("${font.label}: text cut off", it.layout.height <= it.height) }
-            val bar = home.searchButton.parent as View
+            val bar = home.searchButton
             val pane = bar.parent as View
             assertTrue("${font.label}: search bar cut off", bar.bottom <= pane.height && bar.height > 0)
             assertTrue("${font.label}: apps overlap the clock", home.topRows.top >= (pane as ViewGroup).getChildAt(2).bottom)
@@ -303,11 +306,108 @@ class HomeActivityTest {
         use(Look(icons = Icons.NONE, contrast = true, bold = true, font = "nunito"))
         shot("home-none-bold")
         use(Look())
+        app().save(app().config.copy(hidden = setOf(key("Zoom"))))
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
-        val page = settings.findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
-        shot("settings", page)
-        ((page as ViewGroup).getChildAt(1) as android.widget.ScrollView).fullScroll(View.FOCUS_DOWN)
-        shot("settings-fonts", page)
+        SettingsActivity.Page.entries.forEach {
+            settings.show(it)
+            shot("settings-${it.name.lowercase()}", settings.findViewById<ViewGroup>(android.R.id.content).getChildAt(0))
+        }
+        shot("symbols", symbolSheet())
+    }
+
+    /** Hard cases side by side: original on top, calm below. */
+    private fun symbolSheet(): View {
+        fun art(draw: (Canvas, Float, Paint) -> Unit) = object : Drawable() {
+            override fun draw(c: Canvas) {
+                c.save(); c.translate(bounds.left.toFloat(), bounds.top.toFloat())
+                draw(c, bounds.width().toFloat(), Paint(1)); c.restore()
+            }
+            override fun setAlpha(a: Int) = Unit
+            override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
+            @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+        }
+        val play = art { c, w, p ->
+            p.color = Color.RED; c.drawRoundRect(w * .28f, w * .36f, w * .72f, w * .64f, w * .07f, w * .07f, p)
+            p.color = Color.WHITE
+            c.drawPath(android.graphics.Path().apply { moveTo(w * .45f, w * .43f); lineTo(w * .58f, w * .5f); lineTo(w * .45f, w * .57f); close() }, p)
+        }
+        val gradient = art { c, w, p ->
+            p.shader = android.graphics.LinearGradient(0f, 0f, w, w, Color.MAGENTA, Color.YELLOW, android.graphics.Shader.TileMode.CLAMP); c.drawRect(0f, 0f, w, w, p)
+        }
+        val ring = art { c, w, p -> p.color = -1; p.style = Paint.Style.STROKE; p.strokeWidth = w * .04f; c.drawCircle(w / 2, w / 2, w * .16f, p) }
+        val wheel = art { c, w, p ->
+            listOf(Color.RED, 0xFFFFC107.toInt(), 0xFF34A853.toInt(), 0xFF4285F4.toInt()).forEachIndexed { i, k ->
+                p.color = k; c.drawArc(w * .3f, w * .3f, w * .7f, w * .7f, i * 90f, 90f, true, p)
+            }
+        }
+        val plateInFront = art { c, w, p -> p.color = 0xFF1B5E20.toInt(); c.drawRect(0f, 0f, w, w, p); p.color = -1; c.drawCircle(w / 2, w / 2, w * .15f, p) }
+        val oldPlate = art { c, w, p ->
+            p.color = 0xFF3F51B5.toInt(); c.drawRoundRect(0f, 0f, w, w, w * .2f, w * .2f, p); p.color = -1; c.drawRect(w * .3f, w * .3f, w * .7f, w * .7f, p)
+        }
+        val oldLoose = art { c, w, p -> p.color = 0xFF222222.toInt(); c.drawCircle(w / 2, w / 2, w * .3f, p) }
+        val icons = listOf<Drawable>(
+            AdaptiveIconDrawable(ColorDrawable(-1), play), AdaptiveIconDrawable(gradient, ring), AdaptiveIconDrawable(ColorDrawable(-1), wheel),
+            AdaptiveIconDrawable(ColorDrawable(-1), plateInFront), AdaptiveIconDrawable(ColorDrawable(Color.BLACK), ring),
+            oldPlate, oldLoose, gradient,
+        )
+        icons.dropLast(1).forEachIndexed { i, icon -> assertNotNull("no symbol in icon $i", app.znbed.data.Symbols.of(icon, 90)) }
+        assertEquals("a plain gradient has no symbol", null, app.znbed.data.Symbols.of(icons.last(), 90))
+        return object : View(home) {
+            override fun onDraw(c: Canvas) = icons.forEachIndexed { i, icon ->
+                c.drawBitmap(Icons.original(icon, 126), i * 140f + 7, 7f, null)
+                c.drawBitmap(Icons.calm(icon, 126, "Gallery"), i * 140f + 7, 147f, null)
+            }
+        }.apply { layout(0, 0, 1120, 280) }
+    }
+
+    /** The menu leads to every page, and back returns one level at a time. */
+    @Test fun settingsPagesNest() {
+        val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        fun texts(v: View): List<android.widget.TextView> =
+            if (v is ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull(v as? android.widget.TextView)
+        fun tap(text: String) {
+            var v: View = texts(settings.window.decorView).first { it.text.toString() == text && it.isShown }
+            while (!v.hasOnClickListeners()) v = v.parent as View
+            v.performClick()
+        }
+        @Suppress("DEPRECATION") fun back() = settings.onBackPressed()
+        tap("Text"); assertEquals(SettingsActivity.Page.TEXT, settings.page)
+        tap("Font"); assertEquals(SettingsActivity.Page.FONT, settings.page)
+        back(); assertEquals(SettingsActivity.Page.TEXT, settings.page)
+        tap("Huge"); assertEquals(TextSize.HUGE, app().config.look.text)
+        back(); assertEquals(SettingsActivity.Page.MAIN, settings.page)
+        assertTrue(texts(settings.window.decorView).any { it.text.toString() == "System · Huge" })
+        listOf("Icons", "Layout and letters", "Apps", "About").forEach { tap(it); back(); assertEquals(SettingsActivity.Page.MAIN, settings.page) }
+        app().save(app().config.copy(hidden = setOf(key("Zoom"))))
+        tap("Apps"); tap("Hidden apps"); tap("Zoom")
+        assertEquals(emptySet<String>(), app().config.hidden)
+        repeat(2) { back() }
+        assertTrue(!settings.isFinishing)
+        back(); assertTrue(settings.isFinishing)
+    }
+
+    /** In line with the letters, below the last one, and never in the way of a slide. */
+    @Test fun settingsButtonSitsUnderTheLastLetter() {
+        listOf(false, true).forEach { left ->
+            use(Look(railLeft = left))
+            val b = home.settingsButton
+            val d = home.resources.displayMetrics.density
+            val center = if (left) LetterRailView.CENTER_DP * d else root.width - LetterRailView.CENTER_DP * d
+            assertEquals(center, (b.left + b.right) / 2f, 2f)
+            assertTrue(b.top >= railY(1f))
+            assertTrue(b.width >= 48 * d - 1 && b.height >= 48 * d - 1)
+            val x = if (left) 20f else railX
+            touch(MotionEvent.ACTION_DOWN, x, railY(0.98f))
+            assertTrue(home.rail.isHeld)
+            assertEquals(View.GONE, b.visibility)
+            touch(MotionEvent.ACTION_UP, x, b.top + 40f)
+            assertEquals(null, shadowOf(home).nextStartedActivity)
+            controller.newIntent(Intent(Intent.ACTION_MAIN))
+            assertEquals(View.VISIBLE, b.visibility)
+            idle(300)
+            b.performClick()
+            assertEquals(SettingsActivity::class.java.name, shadowOf(home).nextStartedActivity.component!!.className)
+        }
     }
 
     @Test fun everyBuiltInFontLoadsAndHasALicence() {

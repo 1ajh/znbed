@@ -12,9 +12,9 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
-import android.os.Build
 import android.util.Log
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
@@ -42,23 +42,18 @@ object Icons {
 
     fun original(icon: Drawable, size: Int): Bitmap = bitmap(size) { icon.drawIn(it, 0, size) }
 
-    /**
-     * No color, one shape: a light symbol on a dark disc. Uses the app's own single-color symbol
-     * where it has one, otherwise makes one from the front layer of its icon.
-     */
-    fun calm(icon: Drawable, size: Int): Bitmap {
-        val adaptive = icon as? AdaptiveIconDrawable
-        // Icon layers have a 25% bleed on each side; a little more zoom keeps symbols legible.
-        val bleed = size * 3 / 10
-        val own = if (Build.VERSION.SDK_INT >= 33) adaptive?.monochrome else null
-        val symbol = when {
-            own != null -> bitmap(size) { own.mutate().setTint(Color.WHITE); own.drawIn(it, -bleed, size + bleed) }
-            adaptive?.foreground != null -> soften(bitmap(size) { adaptive.foreground.drawIn(it, -bleed, size + bleed) })
-            else -> soften(original(icon, size))
-        }
+    /** Every app the same way: one white symbol on a dark disc. Without a usable symbol, its first letter. */
+    fun calm(icon: Drawable, size: Int, name: String): Bitmap {
+        val symbol = Symbols.of(icon, size)
         return bitmap(size) { canvas ->
             val smooth = Paint(Paint.ANTI_ALIAS_FLAG)
             canvas.drawCircle(size / 2f, size / 2f, size / 2f, smooth.apply { color = DISC })
+            if (symbol == null) {
+                smooth.apply { color = Color.WHITE; textSize = size * 0.5f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+                val letter = name.trim().take(1).uppercase()
+                canvas.drawText(letter, size / 2f, size / 2f - (smooth.ascent() + smooth.descent()) / 2, smooth)
+                return@bitmap
+            }
             canvas.saveLayer(null, null)
             canvas.drawBitmap(symbol, 0f, 0f, null)
             val outside = Path().apply {
@@ -70,30 +65,8 @@ object Icons {
         }
     }
 
-    /**
-     * Grays a picture so it reads on the dark disc: dark symbols are flipped to light, and
-     * pictures that fill the whole disc are toned down so they don't glare next to the others.
-     */
-    private fun soften(picture: Bitmap): Bitmap {
-        val w = picture.width
-        val px = IntArray(w * w).also { picture.getPixels(it, 0, w, 0, 0, w, w) }
-        fun light(c: Int) = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
-        var solid = 0
-        var sum = 0L
-        for (c in px) if (Color.alpha(c) > 128) { solid++; sum += light(c) }
-        if (solid == 0) return picture
-        val mean = (sum / solid).toInt()
-        val fills = solid > px.size * 0.7 // a circle covers 78% of its square
-        val flip = !fills && mean < 110
-        val target = if (fills) 90f else 225f
-        val base = (if (flip) 255 - mean else mean).coerceAtLeast(1)
-        for (i in px.indices) {
-            val value = if (flip) 255 - light(px[i]) else light(px[i])
-            val gray = (value * target / base).toInt().coerceIn(0, if (fills) 200 else 255)
-            px[i] = Color.argb(Color.alpha(px[i]), gray, gray, gray)
-        }
-        return Bitmap.createBitmap(px, w, w, Bitmap.Config.ARGB_8888)
-    }
+    /** Raise this when the drawing changes, so phones don't keep showing icons cached by an older version. */
+    const val DRAWING = 2
 
     private const val DISC = 0xFF262626.toInt()
 

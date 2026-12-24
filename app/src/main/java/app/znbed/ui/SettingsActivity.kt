@@ -1,8 +1,10 @@
 package app.znbed.ui
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.TypedValue
@@ -12,10 +14,13 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import app.znbed.R
 import app.znbed.ZnbedApp
 import app.znbed.data.FontChoice
@@ -28,88 +33,220 @@ import app.znbed.data.TextSize
 import app.znbed.logic.topApps
 
 /**
- * Every choice applies at once and shows in the preview, which stays in view. The controls
- * keep the system font, so no font choice can make this screen hard to read.
+ * A short menu that says what is set now, with one page per topic. Pages that change the look
+ * keep a live preview in view. The controls keep the system font, so no font choice can make
+ * this screen hard to read, and they sit at the bottom, within thumb reach.
  */
 class SettingsActivity : Activity() {
+    enum class Page(val title: Int, val parent: Page?, val previews: Boolean = false) {
+        MAIN(R.string.settings, null),
+        TEXT(R.string.text, MAIN, true),
+        FONT(R.string.font, TEXT, true),
+        ICONS(R.string.icons, MAIN, true),
+        LAYOUT(R.string.layout, MAIN, true),
+        APPS(R.string.apps, MAIN),
+        HIDDEN(R.string.hidden_apps, APPS),
+        ABOUT(R.string.about, MAIN),
+    }
+
+    var page = Page.MAIN
+        private set
     private val app get() = application as ZnbedApp
     private val look get() = app.config.look
+    private lateinit var title: TextView
+    private lateinit var previewBox: View
     private lateinit var preview: LinearLayout
     private lateinit var previewLetters: TextView
-    private lateinit var fonts: LinearLayout
     private lateinit var scroll: ScrollView
-    private lateinit var packs: LinearLayout
+    private lateinit var body: LinearLayout
     private val iconStyles = listOf(Icons.CALM, Icons.ORIGINAL, Icons.NONE)
     private val refreshers = ArrayList<() -> Unit>()
 
     private val density by lazy { resources.displayMetrics.density }
     private fun dp(v: Int) = (v * density).toInt()
 
+    /** Only registered inside a page, so on the menu Android's own back animation still works. */
+    private val goUp by lazy { OnBackInvokedCallback { up() } }
+    private var handlesBack = false
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        page = Page.entries.find { it.name == state?.getString("page") } ?: Page.MAIN
         preview = column()
         previewLetters = label(14f, "★\nA\nB\nC\n·\nZ").apply { gravity = Gravity.CENTER }
-        val previewBox = FrameLayout(this).apply {
+        previewBox = FrameLayout(this).apply {
             background = Style.rounded(context, 0xFF0C0C0C.toInt(), 20, 0xFF2A2A2A.toInt())
             setPadding(0, dp(8), 0, dp(8))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             addView(preview)
             addView(previewLetters, FrameLayout.LayoutParams(dp(Style.RAIL_DP), WRAP_CONTENT))
         }
-        scroll = ScrollView(this)
-        fonts = column()
-        packs = column()
-
-        val options = column().apply {
-            setPadding(dp(16), dp(8), dp(16), dp(24))
-            // Fonts are a long list, so they sit last with a way straight to them.
-            addView(link(R.string.font_is) { scroll.smoothScrollTo(0, fonts.top) }.also { v ->
-                refreshers += {
-                    val known = Fonts.groups.flatMap { it.second } + Fonts.imported(this@SettingsActivity)
-                    v.text = getString(R.string.font_is, known.find { it.id == look.font }?.label ?: known[0].label) + "  ›"
-                }
-            })
-            addView(segments(R.string.text_size, listOf(R.string.small, R.string.medium, R.string.large, R.string.huge),
-                { look.text.ordinal }) { set(look.copy(text = TextSize.entries[it])) })
-            addView(segments(R.string.bold, listOf(R.string.off, R.string.on),
-                { if (look.bold) 1 else 0 }) { set(look.copy(bold = it == 1)) })
-            addView(segments(R.string.contrast, listOf(R.string.normal, R.string.high),
-                { if (look.contrast) 1 else 0 }) { set(look.copy(contrast = it == 1)) })
-            addView(segments(R.string.icons, listOf(R.string.calm, R.string.original, R.string.none),
-                { iconStyles.indexOf(look.icons) }) { set(look.copy(icons = iconStyles[it])) })
-            addView(packs)
-            addView(segments(R.string.spacing, listOf(R.string.compact, R.string.cozy, R.string.roomy),
-                { look.spacing.ordinal }) { set(look.copy(spacing = Spacing.entries[it])) })
-            addView(segments(R.string.letters_side, listOf(R.string.left, R.string.right),
-                { if (look.railLeft) 0 else 1 }) { set(look.copy(railLeft = it == 0)) })
-            addView(segments(R.string.letters_height, listOf(R.string.low, R.string.middle, R.string.high),
-                { look.railHeight.ordinal }) { set(look.copy(railHeight = RailHeight.entries[it])) })
-            addView(segments(R.string.vibration, listOf(R.string.on, R.string.off),
-                { if (look.haptics) 0 else 1 }) { set(look.copy(haptics = it == 0)) })
-            addView(link(R.string.hidden_apps) { hiddenApps() })
-            addView(link(R.string.home_app) { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) })
-            addView(fonts)
-            addView(link(R.string.font_licences) { showLicences() })
+        title = label(22f, "").apply { isAccessibilityHeading = true }
+        val header = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(context).apply {
+                setImageResource(R.drawable.ic_back)
+                scaleType = ImageView.ScaleType.CENTER
+                contentDescription = getString(R.string.back)
+                Style.touchable(this)
+                setOnClickListener { up() }
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
+            addView(title)
+        }
+        body = column().apply {
+            gravity = Gravity.BOTTOM
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(body)
         }
         setContentView(column().apply {
-            addView(previewBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(16), dp(8), dp(16), 0) })
-            addView(scroll.apply { addView(options) }, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(4), dp(4), dp(16), dp(4)) })
+            addView(previewBox, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(16), 0, dp(16), 0) })
+            addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             setOnApplyWindowInsetsListener { v, insets ->
                 val i = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
                 v.setPadding(i.left, i.top, i.right, i.bottom)
                 WindowInsets.CONSUMED
             }
         })
-        buildFonts()
-        update()
     }
 
     /** Every visit, so a pack you just installed is there when you come back. */
     override fun onStart() {
         super.onStart()
-        buildPacks()
-        update()
+        val at = scroll.scrollY
+        show(page)
+        scroll.post { scroll.scrollTo(0, at) }
     }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("page", page.name)
+    }
+
+    private fun up() = page.parent?.let(::show) ?: finish()
+
+    @Deprecated("Used on Android 12 only")
+    @SuppressLint("MissingSuperCall", "GestureBackNavigation")
+    override fun onBackPressed() = up()
+
+    fun show(next: Page) {
+        page = next
+        title.setText(next.title)
+        body.accessibilityPaneTitle = getString(next.title)
+        previewBox.visibility = if (next.previews) View.VISIBLE else View.GONE
+        refreshers.clear()
+        body.removeAllViews()
+        when (next) {
+            Page.MAIN -> buildMain()
+            Page.TEXT -> buildText()
+            Page.FONT -> buildFonts()
+            Page.ICONS -> buildIcons()
+            Page.LAYOUT -> buildLayout()
+            Page.APPS -> buildApps()
+            Page.HIDDEN -> buildHidden()
+            Page.ABOUT -> buildAbout()
+        }
+        scroll.scrollTo(0, 0)
+        update()
+        if (Build.VERSION.SDK_INT >= 33 && handlesBack != (next.parent != null)) {
+            handlesBack = !handlesBack
+            if (handlesBack) onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, goUp)
+            else onBackInvokedDispatcher.unregisterOnBackInvokedCallback(goUp)
+        }
+    }
+
+    // --- pages ---
+
+    private fun buildMain() {
+        row(Page.TEXT, "${fontName()} · ${getString(textSizes[look.text.ordinal])}")
+        row(Page.ICONS, iconName())
+        row(Page.LAYOUT, getString(R.string.layout_is, getString(spacings[look.spacing.ordinal]),
+            getString(if (look.railLeft) R.string.left else R.string.right).lowercase()))
+        row(Page.APPS, getString(R.string.hidden_count, hiddenKeys().size))
+        row(Page.ABOUT, getString(R.string.version, version()))
+    }
+
+    private fun buildText() {
+        row(Page.FONT, fontName())
+        segments(R.string.text_size, textSizes, { look.text.ordinal }) { set(look.copy(text = TextSize.entries[it])) }
+        segments(R.string.bold, listOf(R.string.off, R.string.on), { if (look.bold) 1 else 0 }) { set(look.copy(bold = it == 1)) }
+        segments(R.string.contrast, listOf(R.string.normal, R.string.high),
+            { if (look.contrast) 1 else 0 }) { set(look.copy(contrast = it == 1)) }
+    }
+
+    private fun buildFonts() {
+        Fonts.groups.forEach { (name, choices) -> addGroup(name, choices.map(::fontTile)) }
+        val import = tile(getString(R.string.import_font)).apply { setOnClickListener { pickFont() } }
+        addGroup(getString(R.string.your_fonts), Fonts.imported(this).map(::fontTile) + import)
+    }
+
+    private fun buildIcons() {
+        val packs = Icons.packs(this)
+        if (packs.isEmpty()) note(R.string.no_packs) else addGroup(getString(R.string.icon_packs), packs.map { (id, name) ->
+            tile(name).apply {
+                setOnClickListener { set(look.copy(icons = id)) }
+                refreshers += { mark(this, look.icons == id) }
+            }
+        })
+        segments(R.string.style, listOf(R.string.calm, R.string.original, R.string.none),
+            { iconStyles.indexOf(look.icons) }) { set(look.copy(icons = iconStyles[it])) }
+    }
+
+    private fun buildLayout() {
+        segments(R.string.spacing, spacings, { look.spacing.ordinal }) { set(look.copy(spacing = Spacing.entries[it])) }
+        segments(R.string.letters_side, listOf(R.string.left, R.string.right),
+            { if (look.railLeft) 0 else 1 }) { set(look.copy(railLeft = it == 0)) }
+        segments(R.string.letters_height, listOf(R.string.normal, R.string.high),
+            { look.railHeight.ordinal }) { set(look.copy(railHeight = RailHeight.entries[it])) }
+        segments(R.string.vibration, listOf(R.string.off, R.string.on),
+            { if (look.haptics) 1 else 0 }) { set(look.copy(haptics = it == 1)) }
+    }
+
+    private fun buildApps() {
+        row(Page.HIDDEN, getString(R.string.hidden_count, hiddenKeys().size))
+        row(getString(R.string.home_app), getString(R.string.home_app_hint)) { startActivity(Intent(Settings.ACTION_HOME_SETTINGS)) }
+    }
+
+    private fun buildHidden() {
+        val keys = hiddenKeys()
+        note(if (keys.isEmpty()) R.string.no_hidden_apps else R.string.hidden_apps_hint)
+        keys.forEach { key ->
+            row(app.label(key), null, getString(R.string.show)) {
+                app.save(app.config.copy(hidden = app.config.hidden - key))
+                Toast.makeText(this, getString(R.string.shown_msg, app.label(key)), Toast.LENGTH_SHORT).show()
+                show(Page.HIDDEN)
+            }
+        }
+    }
+
+    private fun buildAbout() {
+        note(getString(R.string.version, version()))
+        row(getString(R.string.font_licences), null) { showLicences() }
+    }
+
+    // --- what is set now ---
+
+    private val textSizes = listOf(R.string.small, R.string.medium, R.string.large, R.string.huge)
+    private val spacings = listOf(R.string.compact, R.string.cozy, R.string.roomy)
+
+    private fun fontName(): String {
+        val known = Fonts.groups.flatMap { it.second } + Fonts.imported(this)
+        return (known.find { it.id == look.font } ?: known[0]).label
+    }
+
+    private fun iconName() = when (look.icons) {
+        Icons.ORIGINAL -> getString(R.string.original)
+        Icons.NONE -> getString(R.string.none)
+        // A pack that was uninstalled is drawn as calm.
+        else -> Icons.packs(this).find { it.first == look.icons }?.second ?: getString(R.string.calm)
+    }
+
+    private fun version() = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+
+    private fun hiddenKeys() = app.installed.map { it.key }.filter { it in app.config.hidden }.sortedBy { app.label(it).lowercase() }
 
     fun set(next: Look) {
         app.save(app.config.copy(look = next))
@@ -134,53 +271,16 @@ class SettingsActivity : Activity() {
         }
     }
 
-    // --- icon packs ---
-
-    private val packRefreshers = ArrayList<() -> Unit>()
-
-    private fun buildPacks() {
-        packs.removeAllViews()
-        refreshers.removeAll(packRefreshers.toSet())
-        packRefreshers.clear()
-        val found = Icons.packs(this)
-        if (found.isEmpty()) {
-            packs.addView(label(13f, getString(R.string.no_packs)).apply {
-                setTextColor(FAINT)
-                setPadding(dp(4), dp(2), dp(4), dp(8))
-            })
-        } else {
-            addGroup(packs, getString(R.string.icon_packs), found.map { (id, name) ->
-                tile(name).apply {
-                    setOnClickListener { set(look.copy(icons = id)) }
-                    packRefreshers += { mark(this, look.icons == id) }
-                }
-            })
-        }
-        refreshers += packRefreshers
-    }
-
     // --- fonts ---
 
-    private fun buildFonts() {
-        fonts.removeAllViews()
-        refreshers.removeAll(fontRefreshers.toSet())
-        fontRefreshers.clear()
-        Fonts.groups.forEach { (name, choices) -> addGroup(fonts, name, choices.map(::fontTile)) }
-        val import = tile(getString(R.string.import_font)).apply { setOnClickListener { pickFont() } }
-        addGroup(fonts, getString(R.string.your_fonts), Fonts.imported(this).map(::fontTile) + import)
-        refreshers += fontRefreshers
-    }
-
-    private val fontRefreshers = ArrayList<() -> Unit>()
-
-    private fun addGroup(into: LinearLayout, name: String, tiles: List<TextView>) {
-        into.addView(label(13f, name).apply {
+    private fun addGroup(name: String, tiles: List<TextView>) {
+        body.addView(label(13f, name).apply {
             setTextColor(FAINT)
             setPadding(dp(4), dp(14), 0, dp(6))
             isAccessibilityHeading = true
         })
         tiles.chunked(2).forEach { pair ->
-            into.addView(LinearLayout(this).apply {
+            body.addView(LinearLayout(this).apply {
                 isBaselineAligned = false // fonts have different baselines; line up the tiles instead
                 pair.forEach { addView(it, cell()) }
                 if (pair.size == 1) addView(View(context), cell())
@@ -194,7 +294,7 @@ class SettingsActivity : Activity() {
     private fun fontTile(font: FontChoice) = tile(font.label).apply {
         typeface = Fonts.typeface(context, font.id)
         setOnClickListener { set(look.copy(font = font.id)) }
-        fontRefreshers += { mark(this, look.font == font.id) }
+        refreshers += { mark(this, look.font == font.id) }
     }
 
     private fun pickFont() {
@@ -218,8 +318,8 @@ class SettingsActivity : Activity() {
                 if (font == null) {
                     Toast.makeText(this, R.string.import_failed, Toast.LENGTH_LONG).show()
                 } else {
-                    buildFonts()
                     set(look.copy(font = font.id))
+                    show(page)
                 }
             }
         }
@@ -229,21 +329,6 @@ class SettingsActivity : Activity() {
         val text = label(12f, Fonts.licences(this)).apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
         AlertDialog.Builder(this).setTitle(R.string.font_licences)
             .setView(ScrollView(this).apply { addView(text) }).setPositiveButton(R.string.close, null).show()
-    }
-
-    // --- apps ---
-
-    private fun hiddenApps() {
-        val keys = app.installed.map { it.key }.filter { it in app.config.hidden }.sortedBy { app.label(it).lowercase() }
-        if (keys.isEmpty()) {
-            Toast.makeText(this, R.string.no_hidden_apps, Toast.LENGTH_SHORT).show()
-            return
-        }
-        AlertDialog.Builder(this).setTitle(R.string.hidden_apps_hint)
-            .setItems(keys.map(app::label).toTypedArray()) { _, i ->
-                app.save(app.config.copy(hidden = app.config.hidden - keys[i]))
-                Toast.makeText(this, getString(R.string.shown_msg, app.label(keys[i])), Toast.LENGTH_SHORT).show()
-            }.setNegativeButton(R.string.cancel, null).show()
     }
 
     // --- pieces ---
@@ -272,15 +357,34 @@ class SettingsActivity : Activity() {
         view.background = Style.rounded(this, if (chosen) 0xFF333333.toInt() else Style.SURFACE, 14, if (chosen) -1 else 0)
     }
 
-    private fun link(title: Int, action: () -> Unit) = label(16f, getString(title)).apply {
+    private fun note(text: Int) = note(getString(text))
+
+    private fun note(text: String) = body.addView(label(14f, text).apply {
+        setTextColor(FAINT)
+        setPadding(dp(4), dp(8), dp(4), dp(12))
+    })
+
+    private fun row(page: Page, now: String) = row(getString(page.title), now) { show(page) }
+
+    /** A tappable line: what it is, and what it is set to now. */
+    private fun row(name: String, now: String?, end: String = "›", action: () -> Unit) = body.addView(LinearLayout(this).apply {
         gravity = Gravity.CENTER_VERTICAL
-        minHeight = dp(48)
-        setPadding(dp(4), 0, dp(4), 0)
+        minimumHeight = dp(if (now == null) 52 else 64)
+        setPadding(dp(4), dp(8), dp(4), dp(8))
+        Style.touchable(this)
         setOnClickListener { action() }
-    }
+        addView(column().apply {
+            addView(label(17f, name))
+            if (now != null) addView(label(14f, now).apply { setTextColor(FAINT) })
+        }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(label(if (end == "›") 20f else 14f, end).apply {
+            setTextColor(FAINT)
+            if (end == "›") importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
+    })
 
     /** One line: what it is on the left, all the choices on the right. Big text gets two lines. */
-    private fun segments(title: Int, choices: List<Int>, chosen: () -> Int, pick: (Int) -> Unit): View {
+    private fun segments(title: Int, choices: List<Int>, chosen: () -> Int, pick: (Int) -> Unit) {
         val buttons = LinearLayout(this).apply { isBaselineAligned = false }
         choices.forEachIndexed { i, name ->
             buttons.addView(tile(getString(name)).apply {
@@ -291,7 +395,7 @@ class SettingsActivity : Activity() {
             }, cell())
         }
         val name = label(16f, getString(title)).apply { setPadding(dp(4), 0, 0, 0) }
-        return LinearLayout(this).apply {
+        body.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             if (resources.configuration.fontScale > 1.3f) {
                 orientation = LinearLayout.VERTICAL
@@ -302,7 +406,7 @@ class SettingsActivity : Activity() {
                 addView(name, LinearLayout.LayoutParams(dp(104), WRAP_CONTENT))
                 addView(buttons, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
             }
-        }
+        })
     }
 
     private companion object {
