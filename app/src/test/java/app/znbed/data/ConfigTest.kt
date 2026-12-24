@@ -1,0 +1,35 @@
+package app.znbed.data
+
+import app.znbed.logic.Usage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+class ConfigTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun roundTrip() {
+        val c = Config(listOf("b", "a"), setOf("h"), mapOf("a" to "Ápp \"x\""), mapOf("a" to Usage(1.5, 99)), listOf("z"), 7)
+        val store = ConfigStore(tmp.root)
+        store.save(c)
+        assertEquals(c, store.load())
+    }
+
+    @Test fun missingFileAndUnknownFields() {
+        assertEquals(Config(), ConfigStore(tmp.root).load())
+        assertEquals(Config(pins = listOf("a")), Config.fromJson("""{"pins":["a"],"fromTheFuture":{"x":1}}"""))
+    }
+
+    @Test fun damagedFileIsKept() {
+        File(tmp.root, "config.json").writeText("{\"pins\": [\"a\"")
+        assertEquals(Config(), ConfigStore(tmp.root).load())
+        assertEquals("{\"pins\": [\"a\"", File(tmp.root, "config.bad.json").readText())
+        assertFalse(File(tmp.root, "config.json").exists())
+    }
+}

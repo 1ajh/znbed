@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">znbed</string>
+    <string name="search_hint">Search apps</string>
+    <string name="rail">All apps, by letter</string>
+    <string name="set_home">Set znbed as home app</string>
+    <string name="hidden_apps">Hidden apps</string>
+    <string name="hidden_apps_hint">Tap an app to show it again</string>
+    <string name="no_hidden_apps">No hidden apps</string>
+    <string name="pin">Pin to home</string>
+    <string name="unpin">Unpin from home</string>
+    <string name="rename">Rename</string>
+    <string name="hide">Hide</string>
+    <string name="app_info">App info</string>
+    <string name="uninstall">Uninstall</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="undo">Undo</string>
+    <string name="pinned_msg">Pinned %s</string>
+    <string name="unpinned_msg">Unpinned %s</string>
+    <string name="hidden_msg">Hid %s</string>
+    <string name="shown_msg">%s is back in your list</string>
+    <string name="renamed_msg">Renamed to %s</string>
+    <string name="pins_full">Home holds 8 pinned apps. Unpin one first.</string>
+    <string name="open_failed">Couldn\'t open %s</string>
+</resources>

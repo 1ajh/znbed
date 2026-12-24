@@ -1,0 +1,39 @@
+package app.znbed.ui
+
+import android.content.Context
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.widget.FrameLayout
+import kotlin.math.abs
+
+/** Spots a clear vertical swipe on home. Anything ambiguous stays an ordinary touch. */
+class HomeRoot(context: Context) : FrameLayout(context) {
+    var swipesEnabled: () -> Boolean = { false }
+    var onSwipeUp: () -> Unit = {}
+    var onSwipeDown: () -> Unit = {}
+
+    private val distance = ViewConfiguration.get(context).scaledTouchSlop * 3
+    private var x = 0f
+    private var y = 0f
+
+    init {
+        // A second finger can't press something else while the first is on the rail.
+        isMotionEventSplittingEnabled = false
+    }
+
+    override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = e.y - y
+                if (swipesEnabled() && abs(dy) > distance && abs(dy) > 2 * abs(e.x - x)) {
+                    if (dy < 0) onSwipeUp() else onSwipeDown()
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(e: MotionEvent) = true
+}
