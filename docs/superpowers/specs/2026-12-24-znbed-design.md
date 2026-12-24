@@ -189,3 +189,12 @@ Automated tests cover rail selection, tile fitting, weather age, top-app ranking
 - Several small activities instead of one: home, settings, the widget picker, and the question Android shows when an app wants to add something to home.
 - Leftover widgets are cleaned up after home is on screen, not before. That call took 80 ms.
 - Icons are ordinary bitmaps, not hardware ones. On an emulated phone that cut cold start from about 1,300 to 840 ms, the slowest drawing while sliding from about 110 to 7 ms, and memory from 45 to 32 MB. The targets above still need measuring on the S23 Ultra.
+
+## Changes in 0.9.1
+
+- Square tiles: the width follows the height instead of the six columns, because a widget drawn as a square otherwise floats in a wider tile. A widget made for as many cells across as down starts square.
+- Calm widgets: gray in the text color, slightly dimmed, with an option to swap light and dark. One switch for all, or per widget.
+- Icons have no disc any more. Calm removes the rim and plate some phones draw around every icon. Lines uses Lawnicons, packed to under 1 MB; the app stays under the 3 MB target.
+- Tapping the weather opens znbed's own forecast page, which also works offline and links to the phone's weather app.
+- A returning connection is tried at once. Before, a failed try blocked the next one for a minute.
+- Licence: noncommercial, public source for shared versions, credit.

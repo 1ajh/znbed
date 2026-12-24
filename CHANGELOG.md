@@ -2,6 +2,11 @@
 
 ## 0.9.1
 
+- Square widgets: hold home, tap a widget, then Style > Square. Widgets made to be square start that way
+- Calm widgets: one color like the icons, for all in Settings > Icons or for one under Style
+- Calm icons lost their dark disc, and the ring some phones added: the symbol now uses the space
+- New icon style: Lines, with drawn icons for thousands of apps from the open Lawnicons library
+- Tap the weather for the full forecast, with a button to your phone's own weather app
 - znbed has a licence: free for noncommercial use, and shared versions must publish their source and give credit
 - Settings > About links to the source and shows the licences of the libraries znbed uses
 - Weather refreshes as soon as the connection returns, even if it just failed

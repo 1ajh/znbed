@@ -88,9 +88,12 @@ class WidgetTest : HomeTest() {
     @Test fun aNewWidgetSitsLeftAtItsOwnSizeReadyToResize() {
         addFinch()
         val tile = tiles().single()
-        assertEquals(3, tile.cols)
-        assertEquals(144, tile.height)
+        assertTrue("made for as many cells across as down", tile.square)
         assertTrue(home.editing)
+        home.shelf.frame(tile.id)!!.let { assertEquals("really square", it.width.toFloat(), it.height.toFloat(), 1f) }
+        assertTrue(home.shelf.square(tile.id, false))
+        idle(100)
+        assertEquals(3, tiles().single().cols)
         val d = home.resources.displayMetrics.density
         val frame = home.shelf.frame(tile.id)!!
         val clock = (home.topRows.parent as ViewGroup).getChildAt(0)
@@ -115,6 +118,60 @@ class WidgetTest : HomeTest() {
         assertTrue(tiles().single().height >= 60)
         assertEquals(1f, frame.scaleX)
         assertEquals(emptySet<String>(), launched())
+    }
+
+    @Test fun aSquareStaysSquareWhileResizing() {
+        addFinch(finch { targetCellHeight = 1 })
+        val id = tiles().single().id
+        assertTrue(!tiles().single().square)
+        assertTrue(home.shelf.square(id, true))
+        idle(100)
+        val d = home.resources.displayMetrics.density
+        val frame = home.shelf.frame(id)!!
+        val at = IntArray(2).also(home.shelf::getLocationInWindow)
+        for ((dx, dy) in listOf(60f to 0f, 0f to -80f, -900f to -900f, 3000f to 3000f)) {
+            val x = at[0] + frame.right - 5f; val y = at[1] + frame.bottom - 5f
+            val before = frame.width
+            touch(MotionEvent.ACTION_DOWN, x, y)
+            touch(MotionEvent.ACTION_MOVE, x + dx * d, y + dy * d)
+            touch(MotionEvent.ACTION_UP, x + dx * d, y + dy * d)
+            idle(100)
+            assertEquals(frame.width.toFloat(), frame.height.toFloat(), 1f)
+            assertTrue("it follows the finger", if (dx + dy > 0) frame.width > before else frame.width < before)
+            assertTrue(frame.width >= 60 * d - 1 && frame.right <= home.shelf.width && frame.bottom <= home.shelf.height)
+        }
+        assertTrue(tiles().single().square)
+    }
+
+    /** Calm: one color, dimmer than text. Swapped: white paper turns dark. */
+    @Test fun calmWidgetsHaveOneColor() {
+        fun through(color: Int, ink: Int, flip: Boolean): Int {
+            val b = android.graphics.Bitmap.createBitmap(1, 1, android.graphics.Bitmap.Config.ARGB_8888)
+            Canvas(b).drawRect(0f, 0f, 1f, 1f, Paint().apply { this.color = color; colorFilter = ShelfView.calm(ink, flip) })
+            return b.getPixel(0, 0)
+        }
+        fun red(c: Int) = android.graphics.Color.red(c)
+        val green = through(0xFF7DB85C.toInt(), -1, false)
+        assertEquals(red(green), android.graphics.Color.blue(green))
+        assertEquals(217f, red(through(-1, -1, false)).toFloat(), 2f)
+        assertEquals(0, red(through(0xFF000000.toInt(), -1, false)))
+        assertTrue(red(through(-1, -1, true)) < 40)
+        assertTrue(red(through(0xFF000000.toInt(), -1, true)) > 200)
+        val sand = through(-1, 0xFFF3E2C3.toInt(), false)
+        assertTrue("takes the text color", red(sand) > android.graphics.Color.blue(sand) + 20)
+        assertEquals("see-through stays see-through", 0, android.graphics.Color.alpha(through(0, -1, true)))
+    }
+
+    @Test fun oneSwitchCalmsAllWidgetsAndNewOnes() {
+        addFinch()
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        s.show(SettingsActivity.Page.ICONS)
+        val found = ArrayList<View>()
+        s.window.decorView.findViewsWithText(found, "Calm", View.FIND_VIEWS_WITH_TEXT)
+        found.last { (it as android.widget.TextView).text.toString() == "Calm" }.performClick()
+        assertTrue(app().config.look.calmWidgets && tiles().single().mono)
+        assertEquals("icons are a separate choice", Icons.CALM, app().config.look.icons)
+        shot("settings-icons", s.findViewById<ViewGroup>(android.R.id.content).getChildAt(0))
     }
 
     @Test fun removingAWidgetCanBeUndone() {
@@ -194,7 +251,7 @@ class WidgetTest : HomeTest() {
         val params = home.shelf.layoutParams
         pane.removeViewAt(at)
         pane.addView(shelf, at, params)
-        shelf.submit(listOf(Tile(1, "p", 3, 144), Tile(2, "p", 3, 144, mono = true, card = true, pad = true)), Align.LEFT)
+        shelf.submit(listOf(Tile(1, "p", 3, 142, square = true), Tile(2, "p", 3, 142, mono = true, card = true, pad = true, square = true)), Align.LEFT)
         shot("widgets")
         shelf.editing = true
         shelf.selected = 1

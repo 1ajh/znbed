@@ -80,7 +80,7 @@ class SettingsActivity : Activity() {
     private lateinit var previewLetters: TextView
     private lateinit var scroll: ScrollView
     private lateinit var body: LinearLayout
-    private val iconStyles = listOf(Icons.CALM, Icons.ORIGINAL, Icons.NONE)
+    private val iconStyles = listOf(Icons.CALM, Icons.LINES, Icons.ORIGINAL, Icons.NONE)
     private val refreshers = ArrayList<() -> Unit>()
 
     private val density by lazy { resources.displayMetrics.density }
@@ -225,8 +225,12 @@ class SettingsActivity : Activity() {
                 refreshers += { mark(this, look.icons == id) }
             }
         })
-        segments(R.string.style, listOf(R.string.calm, R.string.original, R.string.none),
+        segments(R.string.style, listOf(R.string.calm, R.string.lines, R.string.original, R.string.none),
             { iconStyles.indexOf(look.icons) }) { set(look.copy(icons = iconStyles[it])) }
+        segments(R.string.widget_colors, listOf(R.string.calm, R.string.original), { if (look.calmWidgets) 0 else 1 }) { at ->
+            app.save(app.config.copy(tiles = app.config.tiles.map { it.copy(mono = at == 0, flip = it.flip && at == 0) }))
+            set(look.copy(calmWidgets = at == 0))
+        }
     }
 
     private fun buildLayout() {
@@ -476,6 +480,7 @@ class SettingsActivity : Activity() {
 
     private fun iconName() = when (look.icons) {
         Icons.ORIGINAL -> getString(R.string.original)
+        Icons.LINES -> getString(R.string.lines)
         Icons.NONE -> getString(R.string.none)
         // A pack that was uninstalled is drawn as calm.
         else -> Icons.packs(this).find { it.first == look.icons }?.second ?: getString(R.string.calm)

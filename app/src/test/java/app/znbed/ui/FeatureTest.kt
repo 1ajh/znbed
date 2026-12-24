@@ -51,7 +51,7 @@ class FeatureTest : HomeTest() {
         val two = stackOnto(listOf(a, b, c), 1, 2)
         assertEquals(listOf(2, 1, 3), two.map { it.id })
         assertEquals("both get the larger size", listOf(3 to 100, 3 to 100), two.take(2).map { it.cols to it.height })
-        assertEquals("a stack takes one place", 100f + 8 + 80, wantedHeight(two, 8f))
+        assertEquals("a stack takes one place", 100f + 8 + 80, wantedHeight(two, 300f, 8f))
         assertEquals(setOf(2, 3), placeTiles(two, 300f, 500f, 8f, Align.LEFT) { 40 }.keys)
         val three = stackOnto(two, 3, 1)
         assertEquals(1, units(three).size)
@@ -245,6 +245,57 @@ class FeatureTest : HomeTest() {
         assertEquals(OTHER, sectionOf("1Password"))
         val sorted = sortApps(listOf("Яндекс", "Zoom", "1Password", "Apple").map { AppEntry(it, it, "") }).map { it.label }
         assertEquals(listOf("1Password", "Apple", "Zoom", "Яндекс"), sorted)
+    }
+
+    /** Some phones draw a bright rim around every icon. Only the symbol may be left. */
+    @Test fun aRimAndPlateAreNotPartOfTheSymbol() {
+        fun art(draw: (android.graphics.Canvas, Float, android.graphics.Paint) -> Unit) = object : android.graphics.drawable.Drawable() {
+            override fun draw(c: android.graphics.Canvas) { c.save(); c.translate(bounds.left * 1f, bounds.top * 1f); draw(c, bounds.width() * 1f, android.graphics.Paint(1)); c.restore() }
+            override fun setAlpha(a: Int) = Unit
+            override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
+            @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+        }
+        fun picture(radius: Float) = art { c, w, p ->
+            p.color = 0xFF5865F2.toInt(); c.drawCircle(w / 2, w / 2, w * radius, p)
+            p.color = -1; c.drawRect(w / 2 - w * radius * .4f, w / 2 - w * radius * .3f, w / 2 + w * radius * .4f, w / 2 + w * radius * .3f, p)
+            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = w * radius * .05f; c.drawCircle(w / 2, w / 2, w * radius * .97f, p)
+        }
+        val glass = art { c, w, p -> // a see-through symbol layer that brings its own plate and rim
+            val r = w / 3f
+            p.color = 0x4DFFFFFF; c.drawCircle(w / 2, w / 2, r, p)
+            p.color = -1; c.drawRect(w / 2 - r * .4f, w / 2 - r * .3f, w / 2 + r * .4f, w / 2 + r * .3f, p)
+            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = r * .05f; c.drawCircle(w / 2, w / 2, r * .97f, p)
+        }
+        val clear = android.graphics.drawable.ColorDrawable(0)
+        val icons = mapOf<String, android.graphics.drawable.Drawable>(
+            "old" to picture(.5f),
+            "layered" to android.graphics.drawable.AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(0xFF5865F2.toInt()), picture(1 / 3f)),
+            "glass" to android.graphics.drawable.AdaptiveIconDrawable(clear, glass))
+        for ((name, icon) in icons) {
+            val b = app.znbed.data.Symbols.of(icon, 90)!!
+            val alpha = { x: Int, y: Int -> android.graphics.Color.alpha(b.getPixel(x, y)) }
+            val wide = (0 until 90).filter { alpha(it, 45) > 40 }
+            val high = (0 until 90).filter { alpha(45, it) > 40 }
+            assertTrue("$name is a rectangle again: ${wide.size} x ${high.size}", wide.size - high.size in 9..18)
+            assertTrue("$name fills its space", wide.size in 62..76)
+            assertEquals("$name has no plate", 0, alpha(45, high.first() - 4))
+        }
+    }
+
+    @Test fun lineIconsAreFoundByApp() {
+        val lines = app.znbed.data.LineIcons(home)
+        fun ink(pkg: String, activity: String = "x.Y") = lines.draw(android.content.ComponentName(pkg, activity), 90)?.let { b ->
+            (0 until 8100).count { android.graphics.Color.alpha(b.getPixel(it % 90, it / 90)) > 128 }
+        }
+        val known = listOf("com.discord", "org.mozilla.firefox", "com.spotify.music", "com.google.android.youtube", "com.zhiliaoapp.musically",
+            "com.apple.android.music", "com.soundcloud.android", "com.whatsapp", "com.samsung.android.dialer", "com.sec.android.app.camera", "com.google.android.apps.messaging")
+        known.forEach { assertTrue("$it: ${ink(it)}", (ink(it) ?: 0) in 200..5000) }
+        assertNull(ink("com.nobody.knows.this"))
+        val sheet = object : View(home) {
+            override fun onDraw(c: android.graphics.Canvas) = known.forEachIndexed { i, k -> c.drawBitmap(lines.draw(android.content.ComponentName(k, "x"), 90)!!, i * 110f + 10, 10f, null) }
+        }.apply { layout(0, 0, known.size * 110, 110) }
+        shot("line-icons", sheet)
+        listOf(Icons.CALM, Icons.LINES).forEach { use(Look(icons = it)) }
     }
 
     @Test fun symbolsAreAllTheSameSize() {

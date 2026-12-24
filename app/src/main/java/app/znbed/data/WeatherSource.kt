@@ -50,6 +50,9 @@ class WeatherSource(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
     private var saved: Weather? = null
     private var savedFor: String? = null
+
+    /** Saved by an older version that asked for less, so worth asking again. */
+    private var partial = false
     private var busy = false
     private var triedAt = 0L
     private var triedFor: String? = null
@@ -65,6 +68,7 @@ class WeatherSource(private val context: Context) {
             if (file.exists()) JSONObject(file.readText()).let {
                 saved = Weather.parse(it.getString("answer"), it.getLong("at"))
                 savedFor = it.getString("place")
+                partial = it.optInt("version") < VERSION
             }
         } catch (e: JSONException) {
             Log.w("znbed", "Saved weather is damaged", e)
@@ -92,7 +96,7 @@ class WeatherSource(private val context: Context) {
     fun refresh(prefs: WeatherPrefs, done: () -> Unit) {
         val now = clock()
         if (prefs.at == WeatherAt.OFF || busy) return
-        if (current(prefs)?.isOld(now) == false) return
+        if (current(prefs)?.isOld(now) == false && !partial) return
         if (triedFor == prefs.key && now - triedAt in 0..60_000) return
         busy = true
         triedAt = now
@@ -127,15 +131,17 @@ class WeatherSource(private val context: Context) {
     private fun fetch(prefs: WeatherPrefs, lat: Double, lon: Double, done: () -> Unit) = worker.execute {
         // One decimal is about 10 km: enough for weather, not enough to say where you live.
         val url = "https://api.open-meteo.com/v1/forecast?latitude=${rough(lat)}&longitude=${rough(lon)}" +
-            "&current=temperature_2m,weather_code&hourly=temperature_2m,weather_code" +
-            "&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&timeformat=unixtime&forecast_days=6"
+            "&current=temperature_2m,weather_code,apparent_temperature,relative_humidity_2m,wind_speed_10m" +
+            "&hourly=temperature_2m,weather_code,precipitation_probability" +
+            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset,uv_index_max" +
+            "&timezone=auto&timeformat=unixtime&forecast_days=8"
         val at = clock()
         val answer = attempt { download(url).let { it to Weather.parse(it, at) } }
         if (answer != null) attempt {
-            writeAtomically(file, JSONObject().put("at", at).put("place", prefs.key).put("answer", answer.first).toString())
+            writeAtomically(file, JSONObject().put("at", at).put("place", prefs.key).put("answer", answer.first).put("version", VERSION).toString())
         }
         main.post {
-            if (answer != null) { saved = answer.second; savedFor = prefs.key }
+            if (answer != null) { saved = answer.second; savedFor = prefs.key; partial = false }
             finish(prefs, done)
         }
     }
@@ -180,4 +186,6 @@ class WeatherSource(private val context: Context) {
             c.disconnect()
         }
     }
+
+    private companion object { const val VERSION = 2 }
 }

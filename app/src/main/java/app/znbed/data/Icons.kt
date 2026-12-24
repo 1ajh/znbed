@@ -23,6 +23,8 @@ import java.io.IOException
 /** How icons are drawn. The setting is one of these, or [PACK] followed by a package name. */
 object Icons {
     const val CALM = "calm"
+    /** Drawn lines from [LineIcons]. */
+    const val LINES = "lines"
     const val ORIGINAL = "original"
     const val NONE = "none"
     const val PACK = "pack:"
@@ -41,14 +43,13 @@ object Icons {
 
     fun original(icon: Drawable, size: Int): Bitmap = bitmap(size) { icon.drawIn(it, 0, size) }
 
-    /** Every app the same way: one white symbol on a dark disc. Without a usable symbol, its first letter. */
+    /** Every app the same way: one white symbol, as large as the space allows. Without a usable symbol, its first letter. */
     fun calm(icon: Drawable, size: Int, name: String): Bitmap {
         val symbol = Symbols.of(icon, size)
         return bitmap(size) { canvas ->
             val smooth = Paint(Paint.ANTI_ALIAS_FLAG)
-            canvas.drawCircle(size / 2f, size / 2f, size / 2f, smooth.apply { color = DISC })
             if (symbol == null) {
-                smooth.apply { color = Color.WHITE; textSize = size * 0.5f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+                smooth.apply { color = Color.WHITE; textSize = size * 0.8f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
                 val letter = name.trim().take(1).uppercase()
                 canvas.drawText(letter, size / 2f, size / 2f - (smooth.ascent() + smooth.descent()) / 2, smooth)
                 return@bitmap
@@ -58,9 +59,7 @@ object Icons {
     }
 
     /** Raise this when the drawing changes, so phones don't keep showing icons cached by an older version. */
-    const val DRAWING = 3
-
-    private const val DISC = 0xFF262626.toInt()
+    const val DRAWING = 4
 
     fun Drawable.drawIn(canvas: Canvas, from: Int, to: Int) {
         setBounds(from, from, to, to)

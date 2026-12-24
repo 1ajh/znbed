@@ -454,6 +454,12 @@ class HomeActivity : Activity(), AppActions {
         Toast.makeText(this, R.string.nothing_opens_this, Toast.LENGTH_SHORT).show()
     }
 
+    private fun openWeather() {
+        if (rail.blocksTaps) return
+        if (app.weather.current(config.weather) == null) openSettings(SettingsActivity.Page.WEATHER)
+        else startActivity(Intent(this, WeatherActivity::class.java))
+    }
+
     private fun searchWeb() = tryOpen(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, query.text.toString().trim()))
 
     private fun openCalendar() = tryOpen(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))
@@ -604,17 +610,28 @@ class HomeActivity : Activity(), AppActions {
         Own.of(tile.id)?.let { getString(it.title) } ?: app.widgets.info(tile.id)?.loadLabel(packageManager) ?: getString(R.string.widget)
 
     private fun styleTile(tile: Tile) {
-        val names = arrayOf(R.string.mono, R.string.card, R.string.round, R.string.padding).map(::getString).toTypedArray()
-        val on = booleanArrayOf(tile.mono, tile.card, tile.round, tile.pad)
+        // znbed's own widgets have one color already.
+        val names = (listOf(R.string.square, R.string.card, R.string.round, R.string.padding) +
+            if (tile.id > 0) listOf(R.string.mono, R.string.flip) else emptyList()).map(::getString).toTypedArray()
+        val on = booleanArrayOf(tile.square, tile.card, tile.round, tile.pad, tile.mono, tile.flip).copyOf(names.size)
         fun apply(all: Boolean) {
             app.save(config.copy(tiles = config.tiles.map {
-                if (all || it.id == tile.id) it.copy(mono = on[0], card = on[1], round = on[2], pad = on[3]) else it
+                if (!all && it.id != tile.id) return@map it
+                val framed = it.copy(card = on[1], round = on[2], pad = on[3])
+                if (on.size > 4) framed.copy(mono = on[4], flip = on[5]) else framed
             }))
             shelf.submit(config.tiles, config.tileAlign)
             renderEditBar()
         }
         AlertDialog.Builder(this).setTitle(R.string.style)
-            .setMultiChoiceItems(names, on) { _, i, now -> on[i] = now; apply(false) }
+            .setMultiChoiceItems(names, on) { dialog, i, now ->
+                on[i] = now
+                if (i > 0) apply(false) else if (!shelf.square(tile.id, now)) {
+                    on[i] = !now
+                    (dialog as AlertDialog).listView.setItemChecked(i, !now)
+                    Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
+                }
+            }
             .setPositiveButton(R.string.done, null)
             .apply { if (config.tiles.size > 1) setNeutralButton(R.string.use_for_all) { _, _ -> apply(true) } }
             .show()
@@ -623,9 +640,8 @@ class HomeActivity : Activity(), AppActions {
     /** The new tile at a size home has room for, or null. */
     private fun fit(id: Int, info: AppWidgetProviderInfo): Tile? {
         val width = shelf.widthDp
-        val (cols, height) = app.widgets.startSize(info, width, ShelfView.GAP)
-        val tile = Tile(id, info.provider.flattenToString(), cols, height)
-        return fitTile(tile, { config.tiles + it }, app.widgets.limits(info, width, ShelfView.GAP), shelf.roomDp, ShelfView.GAP)
+        val tile = app.widgets.startTile(id, info, width, ShelfView.GAP).copy(mono = style.look.calmWidgets)
+        return fitTile(tile, { config.tiles + it }, app.widgets.limits(info, width, ShelfView.GAP), width, shelf.roomDp, ShelfView.GAP)
     }
 
     internal fun addWidget(info: AppWidgetProviderInfo, offer: LauncherApps.PinItemRequest? = null) {
@@ -647,7 +663,7 @@ class HomeActivity : Activity(), AppActions {
 
     internal fun addOwn(own: Own) {
         if (config.tiles.none { it.id == own.id }) {
-            val tile = fitTile(Tile(own.id, "znbed", SHELF_COLUMNS, own.height, round = false), { config.tiles + it }, own.limits, shelf.roomDp, ShelfView.GAP)
+            val tile = fitTile(Tile(own.id, "znbed", SHELF_COLUMNS, own.height, round = false), { config.tiles + it }, own.limits, shelf.widthDp, shelf.roomDp, ShelfView.GAP)
             if (tile == null) {
                 Toast.makeText(this, R.string.no_room, Toast.LENGTH_LONG).show()
                 return
@@ -785,7 +801,7 @@ class HomeActivity : Activity(), AppActions {
             when (Own.of(it.id)) {
                 Own.WEATHER -> WeatherView(this@HomeActivity, style).also { v ->
                     weatherTile = v
-                    v.setOnClickListener { if (!rail.blocksTaps) openSettings(SettingsActivity.Page.WEATHER) }
+                    v.setOnClickListener { openWeather() }
                 }
                 Own.AGENDA -> AgendaView(this@HomeActivity, style).also { v ->
                     agendaTile = v
@@ -833,7 +849,7 @@ class HomeActivity : Activity(), AppActions {
         weatherLine = style.text(15f).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setOnClickListener { if (!rail.blocksTaps) openSettings(SettingsActivity.Page.WEATHER) }
+            setOnClickListener { openWeather() }
         }
         addView(aligned(weatherLine), line())
         nextLine = style.text(15f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE }

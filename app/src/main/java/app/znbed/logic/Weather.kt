@@ -4,11 +4,18 @@ import org.json.JSONObject
 import kotlin.math.roundToInt
 
 /** [at] is the start of the hour or day in ms; temperatures are in °C. */
-data class Hour(val at: Long, val temp: Double, val code: Int)
-data class Day(val at: Long, val high: Double, val low: Double, val code: Int)
+data class Hour(val at: Long, val temp: Double, val code: Int, val rain: Int? = null)
+data class Day(
+    val at: Long, val high: Double, val low: Double, val code: Int,
+    val rain: Int? = null, val sunrise: Long? = null, val sunset: Long? = null, val uv: Double? = null,
+)
+
+/** Only true right after asking. Wind in km/h, the others in °C and percent. */
+data class Extra(val feels: Double?, val humidity: Int?, val wind: Double?)
 
 data class Weather(
     val fetchedAt: Long, val temp: Double, val code: Int, val hours: List<Hour>, val days: List<Day>, val offsetSeconds: Int,
+    val extra: Extra = Extra(null, null, null),
 ) {
     fun isOld(now: Long) = now - fetchedAt !in 0..HOUR
 
@@ -32,16 +39,23 @@ data class Weather(
             val hourly = o.getJSONObject("hourly")
             val daily = o.getJSONObject("daily")
             fun ms(from: JSONObject, i: Int) = from.getJSONArray("time").getLong(i) * 1000
+            // Answers saved by an older version lack these, and some places have no value for them.
+            fun maybe(from: JSONObject, name: String, i: Int) = from.optJSONArray(name)?.optDouble(i)?.takeIf { !it.isNaN() }
+            fun maybe(name: String) = now.optDouble(name).takeIf { !it.isNaN() }
             return Weather(
                 fetchedAt, now.getDouble("temperature_2m"), now.getInt("weather_code"),
                 List(hourly.getJSONArray("time").length()) { i ->
-                    Hour(ms(hourly, i), hourly.getJSONArray("temperature_2m").getDouble(i), hourly.getJSONArray("weather_code").getInt(i))
+                    Hour(ms(hourly, i), hourly.getJSONArray("temperature_2m").getDouble(i), hourly.getJSONArray("weather_code").getInt(i),
+                        maybe(hourly, "precipitation_probability", i)?.roundToInt())
                 },
                 List(daily.getJSONArray("time").length()) { i ->
                     Day(ms(daily, i), daily.getJSONArray("temperature_2m_max").getDouble(i),
-                        daily.getJSONArray("temperature_2m_min").getDouble(i), daily.getJSONArray("weather_code").getInt(i))
+                        daily.getJSONArray("temperature_2m_min").getDouble(i), daily.getJSONArray("weather_code").getInt(i),
+                        maybe(daily, "precipitation_probability_max", i)?.roundToInt(), maybe(daily, "sunrise", i)?.let { it.toLong() * 1000 },
+                        maybe(daily, "sunset", i)?.let { it.toLong() * 1000 }, maybe(daily, "uv_index_max", i))
                 },
                 o.optInt("utc_offset_seconds"),
+                Extra(maybe("apparent_temperature"), maybe("relative_humidity_2m")?.roundToInt(), maybe("wind_speed_10m")),
             )
         }
 

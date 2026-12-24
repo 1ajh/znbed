@@ -18,6 +18,9 @@
         <intent><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.BROWSABLE" /><data android:scheme="https" /></intent>
         <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
         <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
+        <!-- The phone's own weather app -->
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.APP_WEATHER" /></intent>
+        <package android:name="com.sec.android.daemonapp" />
         <!-- Icon packs -->
         <intent><action android:name="com.novalauncher.THEME" /></intent>
         <intent><action android:name="org.adw.launcher.THEMES" /></intent>
@@ -58,6 +61,12 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:label="@string/settings"
+            android:screenOrientation="portrait" />
+        <activity
+            android:name=".ui.WeatherActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/weather"
             android:screenOrientation="portrait" />
         <activity
             android:name=".ui.PinActivity"

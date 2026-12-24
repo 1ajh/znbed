@@ -4,9 +4,9 @@ A small, fast Android launcher: your top apps, a letter strip for everything els
 
 - **Letters:** slide to a letter, lift, tap. Lifting never opens anything, and a drifting thumb doesn't lose your place.
 - **Search:** swipe up and type. The best match sits right above the keyboard.
-- **Calm icons:** one color and one shape for every app, or the originals, none, or a Nova/ADW icon pack.
-- **Widgets that fit:** any app's widget gets its exact size, never scaled, lined up with your clock. Hold an empty part of home to add, resize, move, stack or restyle them.
-- **Weather:** in the date area or as a widget, refreshed when you open home. It keeps working offline from the last forecast and says how old it is.
+- **Calm icons:** one color for every app, solid or as drawn lines, or the originals, none, or a Nova/ADW icon pack.
+- **Widgets that fit:** any app's widget gets its exact size, square if you like, never scaled, lined up with your clock. Hold an empty part of home to add, resize, move, stack or restyle them.
+- **Weather:** in the date area or as a widget, with the full forecast on tap, refreshed when you open home. It keeps working offline from the last forecast and says how old it is.
 - **What's next:** your next alarm and event under the date, plus znbed's own Next events and Note widgets.
 - **Yours:** 18 fonts plus your own, colors, wallpaper, text size, contrast, spacing, letter side and height, swipe down. Save it all to a file.
 - **Light:** native Kotlin and Android views, no services, no ads, no accounts. See [Privacy](PRIVACY.md).
@@ -60,4 +60,4 @@ By sending a pull request you agree that your changes are shared under the same 
 
 Weather data by [Open-Meteo.com](https://open-meteo.com/) (free for non-commercial use). znbed sends it only a position rounded to about 10 km, or the city you pick.
 
-The bundled fonts are under the SIL Open Font License; each one's text is beside it in `app/src/main/assets/fonts`. AndroidX and Kotlin are under the [Apache License 2.0](app/src/main/assets/apache-2.0.txt).
+The bundled fonts are under the SIL Open Font License; each one's text is beside it in `app/src/main/assets/fonts`. The line icons come from [Lawnicons](https://github.com/LawnchairLauncher/lawnicons) by the Lawnchair team, repacked by `tools/lawnicons.py`. They, AndroidX and Kotlin are under the [Apache License 2.0](app/src/main/assets/apache-2.0.txt).

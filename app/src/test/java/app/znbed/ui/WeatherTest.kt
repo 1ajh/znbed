@@ -141,10 +141,62 @@ class WeatherTest : HomeTest() {
         assertEquals(1, urls.size)
     }
 
+    @Test fun aForecastFromAnOlderVersionIsCompletedOnce() {
+        java.io.File(home.filesDir, "weather.json").writeText(org.json.JSONObject().put("at", asked).put("place", berlin.key).put("answer", answer).toString())
+        val s = source()
+        assertNotNull("shown until then", s.current(berlin))
+        s.ask()
+        time += 120_000
+        s.ask()
+        source().ask()
+        assertEquals(1, urls.size)
+    }
+
     @Test fun offMeansNothingIsSent() {
         source().ask(WeatherPrefs())
         assertEquals(emptyList<String>(), urls)
         assertEquals(View.GONE, home.weatherLine.visibility)
+    }
+
+    /** An answer with everything the full forecast shows, made from the plain one. */
+    private fun fullAnswer() = org.json.JSONObject(answer).apply {
+        getJSONObject("current").put("apparent_temperature", 5.2).put("relative_humidity_2m", 81).put("wind_speed_10m", 17.6)
+        getJSONObject("hourly").run { put("precipitation_probability", org.json.JSONArray(List(getJSONArray("time").length()) { (it * 7) % 100 })) }
+        getJSONObject("daily").run {
+            val t = getJSONArray("time")
+            fun row(name: String, value: (Int) -> Any) = put(name, org.json.JSONArray(List(t.length(), value)))
+            row("precipitation_probability_max") { it * 15 }
+            row("sunrise") { t.getLong(it) + 8 * 3600 + 900 }
+            row("sunset") { t.getLong(it) + 15 * 3600 + 3300 }
+            row("uv_index_max") { if (it == 2) org.json.JSONObject.NULL else 0.6 }
+        }
+    }.toString()
+
+    @Test fun fullForecast() {
+        val plain = Weather.parse(answer, asked)
+        assertNull("older saved answers still work", plain.extra.feels)
+        assertNull(plain.days[0].sunrise)
+        val w = Weather.parse(fullAnswer(), asked)
+        assertEquals(81, w.extra.humidity)
+        assertNull(w.days[2].uv)
+        app().weather.clock = { time }
+        app().weather.download = { fullAnswer() }
+        app().save(app().config.copy(weather = berlin))
+        use(Look())
+        app().weather.refresh(berlin) {}
+        Thread.sleep(300); idle(50)
+        use(Look(font = "figtree"))
+        home.weatherLine.performClick()
+        assertEquals(WeatherActivity::class.java.name, org.robolectric.Shadows.shadowOf(home).nextStartedActivity.component!!.className)
+        val page = org.robolectric.Robolectric.buildActivity(WeatherActivity::class.java).setup().get()
+        fun texts(v: View): List<String> = if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { texts(v.getChildAt(it)) } else listOfNotNull((v as? android.widget.TextView)?.text?.toString())
+        val all = texts(page.window.decorView)
+        for (t in listOf("Feels like", "18 km/h", "81%", "Sunrise", "Berlin")) assertTrue("$t in $all", all.any { t in it })
+        shot("forecast", page.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0))
+        time += 30 * 3600_000L
+        app().weather.download = { throw IOException("offline") }
+        val later = org.robolectric.Robolectric.buildActivity(WeatherActivity::class.java).setup().get()
+        assertTrue("old readings aren't shown as now", texts(later.window.decorView).none { "Feels like" in it || "81%" == it })
     }
 
     @Test fun findsCities() {

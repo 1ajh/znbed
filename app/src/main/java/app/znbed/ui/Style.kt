@@ -25,8 +25,8 @@ class Style(private val context: Context, val look: Look) {
     val showsIcons = look.icons != Icons.NONE
     val icon = dp(look.spacing.icon)
 
-    /** Calm icons are white on grey, so multiplying gives them the text color. */
-    val iconTint = if (look.ink == Ink.WHITE || look.icons != Icons.CALM) null else PorterDuffColorFilter(look.ink.color, PorterDuff.Mode.MULTIPLY)
+    /** Calm and line icons are white, so multiplying gives them the text color. */
+    val iconTint = if (look.ink == Ink.WHITE || look.icons != Icons.CALM && look.icons != Icons.LINES) null else PorterDuffColorFilter(look.ink.color, PorterDuff.Mode.MULTIPLY)
     val textPx = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, look.text.row, context.resources.displayMetrics)
 
     /** How tall a line is compared to its text size. Fonts differ a lot here. */

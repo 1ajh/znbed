@@ -3,6 +3,7 @@ package app.znbed.ui
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
@@ -16,10 +17,10 @@ import androidx.core.view.ViewCompat
 import app.znbed.R
 import app.znbed.logic.Align
 import app.znbed.logic.Limits
-import app.znbed.logic.SHELF_COLUMNS
 import app.znbed.logic.Tile
 import app.znbed.logic.fitTile
 import app.znbed.logic.moveUnit
+import app.znbed.logic.nearestCols
 import app.znbed.logic.placeTiles
 import app.znbed.logic.tileWidth
 import app.znbed.logic.unitOf
@@ -104,7 +105,7 @@ class ShelfView(context: Context, private val style: Style, private val create: 
     private fun place(use: (TileFrame, Rect) -> Unit) {
         val w = (measuredWidth - paddingLeft - paddingRight) / density
         val h = (measuredHeight - paddingTop - paddingBottom) / density
-        val boxes = placeTiles(tiles, w, h, GAP, align) { unitLimits(it).minHeight }
+        val boxes = placeTiles(tiles, w, h, GAP, align) { t -> unitLimits(t).let { if (t.square) it.sides(w, GAP).first else it.minHeight } }
         placed.clear()
         for (unit in units(tiles)) {
             val b = boxes[unit[0].id]
@@ -127,7 +128,8 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
     /** A stack is as flexible as its fussiest widget. */
     private fun unitLimits(tile: Tile): Limits = unitOf(tiles, tile.id).ifEmpty { listOf(tile) }.map(limits).reduce { a, b ->
-        Limits(maxOf(a.minCols, b.minCols), maxOf(a.maxCols, b.maxCols), maxOf(a.minHeight, b.minHeight), maxOf(a.maxHeight, b.maxHeight))
+        Limits(maxOf(a.minCols, b.minCols), maxOf(a.maxCols, b.maxCols), maxOf(a.minHeight, b.minHeight), maxOf(a.maxHeight, b.maxHeight),
+            maxOf(a.sides(widthDp, GAP).first, b.sides(widthDp, GAP).first), maxOf(a.sides(widthDp, GAP).last, b.sides(widthDp, GAP).last))
     }
 
     /** Shows the next tile of a stack. False if [id] isn't stacked. */
@@ -235,15 +237,25 @@ class ShelfView(context: Context, private val style: Style, private val create: 
         val tile = tiles.find { it.id == selected } ?: return
         val f = frames.getValue(tile.id)
         val wide = (x - f.left) / density
-        val cols = (1..SHELF_COLUMNS).minBy { abs(tileWidth(it, widthDp, GAP) - wide) }
-        resize(tile.copy(cols = cols, height = ((y - f.top) / density / STEP).roundToInt() * STEP))
+        val high = (y - f.top) / density
+        // A square follows whichever way the finger went further.
+        if (tile.square) resize(tile.copy(height = (if (abs(wide - tile.height) > abs(high - tile.height)) wide else high).roundToInt()))
+        else resize(tile.copy(cols = nearestCols(wide, widthDp, GAP), height = (high / STEP).roundToInt() * STEP))
+    }
+
+    /** Makes a widget square, or lets its width and height differ again. False if a square doesn't fit. */
+    fun square(id: Int, on: Boolean): Boolean {
+        val tile = tiles.find { it.id == id } ?: return false
+        if (tile.square == on) return true
+        val side = maxOf(tileWidth(minOf(tile.cols, 3), widthDp, GAP).toInt(), minOf(tile.height, tileWidth(tile.cols, widthDp, GAP).toInt()))
+        return resize(if (on) tile.copy(square = true, height = side) else tile.copy(square = false)).also { if (it) onResized(tiles) }
     }
 
     /** Applies the nearest size the widget supports and home has room for. */
     private fun resize(wanted: Tile): Boolean {
         val mates = unitOf(tiles, wanted.id).mapTo(HashSet()) { it.id }
-        fun with(t: Tile) = tiles.map { if (it.id in mates) it.copy(cols = t.cols, height = t.height) else it }
-        val fitted = fitTile(wanted, ::with, unitLimits(wanted), roomDp, GAP) ?: return false
+        fun with(t: Tile) = tiles.map { if (it.id in mates) it.copy(cols = t.cols, height = t.height, square = t.square) else it }
+        val fitted = fitTile(wanted, ::with, unitLimits(wanted), widthDp, roomDp, GAP) ?: return false
         if (fitted in tiles) return false
         submit(with(fitted), align)
         return true
@@ -262,8 +274,8 @@ class ShelfView(context: Context, private val style: Style, private val create: 
         move(R.string.move_back, -1)
         move(R.string.move_on, 1)
         ViewCompat.addAccessibilityAction(frame, context.getString(R.string.next_in_stack)) { _, _ -> flip(id, 1) }
-        action(R.string.wider) { it.copy(cols = it.cols + 1) }
-        action(R.string.narrower) { it.copy(cols = it.cols - 1) }
+        action(R.string.wider) { if (it.square) it.copy(height = it.height + 24) else it.copy(cols = it.cols + 1) }
+        action(R.string.narrower) { if (it.square) it.copy(height = it.height - 24) else it.copy(cols = it.cols - 1) }
         action(R.string.taller) { it.copy(height = it.height + 24) }
         action(R.string.shorter) { it.copy(height = it.height - 24) }
         ViewCompat.addAccessibilityAction(frame, context.getString(R.string.edit)) { _, _ -> onHold(id); true }
@@ -333,7 +345,8 @@ class ShelfView(context: Context, private val style: Style, private val create: 
             outlineProvider = object : android.view.ViewOutlineProvider() {
                 override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, RADIUS * density)
             }
-            if (t.mono) setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = GRAY }) else setLayerType(LAYER_TYPE_NONE, null)
+            // znbed's own widgets are in your color already.
+            if ((t.mono || t.flip) && t.id > 0) setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = calm(this@ShelfView.style.ink, t.flip) }) else setLayerType(LAYER_TYPE_NONE, null)
         }
 
         override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
@@ -386,6 +399,14 @@ class ShelfView(context: Context, private val style: Style, private val create: 
         const val GAP = 8f
         private const val STEP = 8
         private const val RADIUS = 16
-        private val GRAY = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+
+        /** One color, like the calm icons: [ink] for the light parts, never brighter than they are. Swapped, light parts turn dark. */
+        internal fun calm(ink: Int, flip: Boolean): ColorMatrixColorFilter {
+            fun row(part: Int): FloatArray {
+                val k = part / 255f * if (flip) -0.75f else 0.85f
+                return floatArrayOf(0.213f * k, 0.715f * k, 0.072f * k, 0f, if (flip) 0.85f * part else 0f)
+            }
+            return ColorMatrixColorFilter(ColorMatrix(row(Color.red(ink)) + row(Color.green(ink)) + row(Color.blue(ink)) + floatArrayOf(0f, 0f, 0f, 1f, 0f)))
+        }
     }
 }

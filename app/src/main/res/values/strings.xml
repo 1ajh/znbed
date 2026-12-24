@@ -44,7 +44,7 @@
     <string name="import_failed">That file isn\'t a font znbed can use. Try a TTF or OTF file.</string>
     <string name="font_licences">Font licences</string>
     <string name="library_licences">Library licences</string>
-    <string name="library_note">AndroidX libraries (The Android Open Source Project), and Kotlin and its coroutines library (JetBrains and contributors), are used under the licence below.</string>
+    <string name="library_note">AndroidX libraries (The Android Open Source Project), and Kotlin and its coroutines library (JetBrains and contributors), are used under the licence below. So are the line icons, which come from Lawnicons by the Lawnchair team and were repacked for znbed. Brands belong to their owners.</string>
     <string name="source_and_licence">Source code and licence</string>
     <string name="licence_note">© 2026 1ajh. Free for noncommercial use. If you share your own version, make its source public too and credit znbed.</string>
     <string name="close">Close</string>
@@ -56,6 +56,7 @@
     <string name="normal">Normal</string>
     <string name="icons">Icons</string>
     <string name="calm">Calm</string>
+    <string name="lines">Lines</string>
     <string name="original">Original</string>
     <string name="none">None</string>
     <string name="icon_packs">Icon packs</string>
@@ -92,7 +93,10 @@
     <string name="align_is">Widgets line up: %s</string>
     <string name="move_back">Move earlier</string>
     <string name="move_on">Move later</string>
-    <string name="mono">Black and white</string>
+    <string name="mono">Calm, one color</string>
+    <string name="flip">Swap light and dark</string>
+    <string name="square">Square</string>
+    <string name="widget_colors">Widget colors</string>
     <string name="card">Dark background</string>
     <string name="round">Rounded corners</string>
     <string name="padding">Space inside</string>
@@ -106,7 +110,7 @@
     <string name="weather_setup">Tap to set up weather</string>
     <string name="weather_waiting">Waiting for weather</string>
     <string name="weather_no_location">Weather needs your location or a city</string>
-    <string name="weather_note">Weather by Open-Meteo.com. znbed asks only while home is open, and sends only your rough area (about 10 km) or the city you pick.</string>
+    <string name="weather_note">Weather by Open-Meteo.com. znbed asks only while home or the forecast is open, and sends only your rough area (about 10 km) or the city you pick.</string>
     <string name="my_area">My area</string>
     <string name="city">City</string>
     <string name="city_unknown">No place with that name</string>
@@ -115,6 +119,19 @@
     <string name="units">Units</string>
     <string name="celsius">°C</string>
     <string name="fahrenheit">°F</string>
+    <string name="weather_settings">Weather settings</string>
+    <string name="weather_credit">Weather data by Open-Meteo.com</string>
+    <string name="feels_like">Feels like %s</string>
+    <string name="next_hours">Next 24 hours</string>
+    <string name="next_hours_rain">Next 24 hours, with chance of rain</string>
+    <string name="next_days">Next days</string>
+    <string name="right_now">Today</string>
+    <string name="wind">Wind</string>
+    <string name="humidity">Humidity</string>
+    <string name="uv">UV index</string>
+    <string name="sunrise">Sunrise</string>
+    <string name="sunset">Sunset</string>
+    <string name="open_app">Open %s</string>
     <string name="hours_ago">%d h ago</string>
     <string name="sky_clear">Clear</string>
     <string name="sky_mostly_clear">Mostly clear</string>

@@ -20,6 +20,7 @@ import app.znbed.logic.Limits
 import app.znbed.logic.SHELF_COLUMNS
 import app.znbed.logic.Tile
 import app.znbed.logic.colsFor
+import app.znbed.logic.tileWidth
 import app.znbed.logic.without
 import kotlin.math.ceil
 
@@ -61,7 +62,21 @@ class Widgets(private val context: Context) {
             maxCols = if (!wide) start.first else if (info.maxResizeWidth >= info.minWidth && info.maxResizeWidth > 0) cols(info.maxResizeWidth) else SHELF_COLUMNS,
             minHeight = if (tall) ceil(dp(low)).toInt().coerceAtLeast(40) else start.second,
             maxHeight = if (!tall) start.second else if (info.maxResizeHeight >= info.minHeight && info.maxResizeHeight > 0) dp(info.maxResizeHeight).toInt().coerceAtLeast(40) else 1000,
+            // A square is one size for both directions, so it may go as far as the more flexible one.
+            minSide = ceil(maxOf(dp(if (wide) least else info.minWidth), dp(if (tall) low else info.minHeight))).toInt().coerceAtLeast(40),
+            maxSide = maxOf(
+                if (!wide) tileWidth(start.first, shelfDp, gapDp).toInt() else if (info.maxResizeWidth > 0) dp(info.maxResizeWidth).toInt() else Int.MAX_VALUE,
+                if (!tall) start.second else if (info.maxResizeHeight > 0) dp(info.maxResizeHeight).toInt() else Int.MAX_VALUE,
+            ),
         )
+    }
+
+    /** A widget made for as many cells across as down starts out square. */
+    fun startTile(id: Int, info: AppWidgetProviderInfo, shelfDp: Float, gapDp: Float): Tile {
+        val (cols, height) = startSize(info, shelfDp, gapDp)
+        val square = info.targetCellWidth > 0 && info.targetCellWidth == info.targetCellHeight &&
+            (limits(info, shelfDp, gapDp).minSide ?: 0) <= shelfDp
+        return Tile(id, info.provider.flattenToString(), cols, if (square) tileWidth(cols, shelfDp, gapDp).toInt() else height, square = square)
     }
 
     /** Columns and height in dp to begin with. Apps describe sizes in cells of a 4-column home screen. */

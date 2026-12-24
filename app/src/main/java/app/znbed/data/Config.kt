@@ -42,7 +42,7 @@ data class Config(
         .put("widgets", JSONArray(tiles.map { t ->
             JSONObject().put("id", t.id).put("provider", t.provider).put("columns", t.cols).put("height", t.height)
                 .put("mono", t.mono).put("card", t.card).put("round", t.round).put("padding", t.pad)
-                .put("stack", t.stack)
+                .put("stack", t.stack).put("square", t.square).put("flip", t.flip)
         }))
         .toString(2)
 
@@ -70,7 +70,7 @@ data class Config(
                         val t = a.getJSONObject(i)
                         Tile(t.getInt("id"), t.optString("provider"), t.optInt("columns", 3).coerceIn(1, SHELF_COLUMNS),
                             t.optInt("height", 144).coerceIn(40, 1000), t.optBoolean("mono"), t.optBoolean("card"),
-                            t.optBoolean("round", true), t.optBoolean("padding"), t.optInt("stack").coerceAtLeast(0))
+                            t.optBoolean("round", true), t.optBoolean("padding"), t.optInt("stack").coerceAtLeast(0), t.optBoolean("square"), t.optBoolean("flip"))
                     }.distinctBy { it.id }
                 }.orEmpty(),
             )

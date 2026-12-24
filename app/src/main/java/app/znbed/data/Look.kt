@@ -36,6 +36,8 @@ data class Look(
     val ink: Ink = Ink.WHITE,
     val backdrop: Backdrop = Backdrop.BLACK,
     val swipeDown: SwipeDown = SwipeDown.NOTIFICATIONS,
+    /** What new widgets start with; each one can differ. */
+    val calmWidgets: Boolean = false,
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("font", font)
@@ -53,6 +55,7 @@ data class Look(
         .put("ink", ink.name.lowercase())
         .put("background", backdrop.name.lowercase())
         .put("swipeDown", swipeDown.name.lowercase())
+        .put("calmWidgets", calmWidgets)
 
     companion object {
         private inline fun <reified T : Enum<T>> JSONObject.pick(name: String, default: T): T =
@@ -75,6 +78,7 @@ data class Look(
             ink = o.pick("ink", Ink.WHITE),
             backdrop = o.pick("background", Backdrop.BLACK),
             swipeDown = o.pick("swipeDown", SwipeDown.NOTIFICATIONS),
+            calmWidgets = o.optBoolean("calmWidgets"),
         )
     }
 }
