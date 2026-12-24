@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -20,7 +21,7 @@ const val HOME_LETTER = '★'
  * finger, but only touches that begin on the strip are taken. It only ever reports letters:
  * nothing here can open an app.
  */
-class LetterRailView(context: Context) : View(context) {
+class LetterRailView(context: Context, private val style: Style) : View(context) {
     var letters: List<Char> = listOf(HOME_LETTER)
         set(value) {
             if (field != value) {
@@ -45,11 +46,11 @@ class LetterRailView(context: Context) : View(context) {
     val blocksTaps get() = isHeld || SystemClock.uptimeMillis() - releasedAt < TAP_GUARD_MS
 
     private val density = resources.displayMetrics.density
-    private val strip = 56 * density
+    private val strip = Style.RAIL_DP * density
     private val lockDistance = 24 * density
     private val slack = 16 * density
     private val selector = RailSelector()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = this@LetterRailView.style.typeface }
     private var pointer = -1
     private var fingerY = 0f
     private var top = 0f
@@ -71,8 +72,13 @@ class LetterRailView(context: Context) : View(context) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         measureRows()
         // With gesture navigation, keep the system's back swipe off the strip.
-        systemGestureExclusionRects = listOf(Rect((w - strip).toInt(), top.toInt(), w, h))
+        val x = if (style.look.railLeft) 0 else (w - strip).toInt()
+        systemGestureExclusionRects = listOf(Rect(x, top.toInt(), x + strip.toInt(), h))
     }
+
+    /** How far a touch is from the screen edge the rail sits on. */
+    private fun inward(x: Float) = if (style.look.railLeft) x else width - x
+    private fun fromEdge(distance: Float) = if (style.look.railLeft) distance else width - distance
 
     /** Anchored to the bottom, where a thumb reaches. */
     private fun measureRows() {
@@ -84,7 +90,7 @@ class LetterRailView(context: Context) : View(context) {
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                if (e.x < width - strip || e.y < top - slack) return false
+                if (inward(e.x) > strip || e.y < top - slack) return false
                 parent.requestDisallowInterceptTouchEvent(true)
                 pointer = e.getPointerId(0)
                 isHeld = true
@@ -94,7 +100,7 @@ class LetterRailView(context: Context) : View(context) {
             MotionEvent.ACTION_MOVE -> {
                 val i = e.findPointerIndex(pointer)
                 if (!isHeld || i < 0) return true
-                val locked = e.getX(i) < width - strip - lockDistance
+                val locked = inward(e.getX(i)) > strip + lockDistance
                 if (!locked) fingerY = e.getY(i)
                 choose(selector.move((e.getY(i) - top) / row, locked))
                 invalidate()
@@ -109,7 +115,7 @@ class LetterRailView(context: Context) : View(context) {
         val letter = letters.getOrNull(index) ?: return
         if (letter == selected) return
         selected = letter
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        if (style.look.haptics) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         onLetter(letter)
     }
 
@@ -123,8 +129,8 @@ class LetterRailView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val x = width - strip / 2
-        paint.textSize = min(15 * resources.displayMetrics.scaledDensity, row * 0.8f)
+        val x = fromEdge(strip / 2)
+        paint.textSize = min(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics), row * 0.8f)
         val drop = -(paint.ascent() + paint.descent()) / 2
         letters.forEachIndexed { i, c ->
             paint.color = if (selected == null || c == selected) Color.WHITE else DIM
@@ -133,7 +139,7 @@ class LetterRailView(context: Context) : View(context) {
         val letter = selected
         if (isHeld && letter != null) {
             val r = 36 * density
-            val cx = width - strip - lockDistance - r
+            val cx = fromEdge(strip + lockDistance + r)
             val cy = fingerY.coerceIn(r, (height - r).coerceAtLeast(r))
             paint.color = BUBBLE
             canvas.drawCircle(cx, cy, r, paint)

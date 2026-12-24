@@ -39,6 +39,14 @@ Based on your current setup: black background, large clock, six apps, letters on
 - Long-press an app: its shortcuts, plus pin, rename, hide, app info, uninstall.
 - Home button: always returns to this exact view.
 
+### Layout as of version 0.2
+
+- Time at the top to look at; widgets in the middle; top apps, search and settings at the bottom, in thumb reach.
+- Compact by default: 48dp rows, 30dp icons. Section letters sit in the margin and take no rows.
+- Sliding to a letter puts its apps mid-screen and dims the rest.
+- Search results grow up from the field, best match nearest the keyboard.
+- Settings has a live preview, text size, spacing, letter side, vibration, 18 bundled fonts plus the system font, and font import.
+
 ## Widgets
 
 ### Adapt, never scale

@@ -15,7 +15,8 @@ class ConfigTest {
     @get:Rule val tmp = TemporaryFolder()
 
     @Test fun roundTrip() {
-        val c = Config(listOf("b", "a"), setOf("h"), mapOf("a" to "Ápp \"x\""), mapOf("a" to Usage(1.5, 99)), listOf("z"), 7)
+        val c = Config(listOf("b", "a"), setOf("h"), mapOf("a" to "Ápp \"x\""), mapOf("a" to Usage(1.5, 99)), listOf("z"), 7,
+            Look("itim", TextSize.LARGE, Spacing.ROOMY, railLeft = true, haptics = false))
         val store = ConfigStore(tmp.root)
         store.save(c)
         assertEquals(c, store.load())
@@ -24,6 +25,10 @@ class ConfigTest {
     @Test fun missingFileAndUnknownFields() {
         assertEquals(Config(), ConfigStore(tmp.root).load())
         assertEquals(Config(pins = listOf("a")), Config.fromJson("""{"pins":["a"],"fromTheFuture":{"x":1}}"""))
+    }
+
+    @Test fun unknownLookValuesFallBack() {
+        assertEquals(Look(font = "itim"), Config.fromJson("""{"look":{"font":"itim","text":"giant","spacing":3}}""").look)
     }
 
     @Test fun damagedFileIsKept() {

@@ -1,0 +1,49 @@
+package app.znbed
+
+import android.app.Application
+import android.util.Log
+import app.znbed.data.AppSource
+import app.znbed.data.Config
+import app.znbed.data.ConfigStore
+import app.znbed.data.IconStore
+import app.znbed.logic.AppEntry
+import java.io.IOException
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/** The one owner of settings and the app list, shared by home and the settings screen. */
+class ZnbedApp : Application() {
+    val io: ExecutorService = Executors.newSingleThreadExecutor()
+    val source by lazy { AppSource(this, io) }
+    private val store by lazy { ConfigStore(filesDir) }
+    private var icons: IconStore? = null
+
+    var installed: List<AppEntry> = emptyList()
+
+    lateinit var config: Config
+        private set
+
+    override fun onCreate() {
+        super.onCreate()
+        config = store.load()
+        installed = source.cached()
+    }
+
+    fun save(next: Config) {
+        if (next == config) return
+        config = next
+        io.execute {
+            try {
+                store.save(next)
+            } catch (e: IOException) {
+                Log.w("znbed", "Couldn't save settings", e)
+            }
+        }
+    }
+
+    fun iconsAt(sizePx: Int): IconStore =
+        icons?.takeIf { it.sizePx == sizePx } ?: IconStore(this, source, sizePx).also { icons = it }
+
+    /** The name shown for an app: yours if you renamed it, otherwise its own. */
+    fun label(key: String) = config.names[key] ?: installed.firstOrNull { it.key == key }?.label.orEmpty()
+}

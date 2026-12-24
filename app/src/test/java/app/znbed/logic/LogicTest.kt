@@ -63,4 +63,10 @@ class LogicTest {
             pickAuto(listOf("pin"), usage, listOf("phone", "pin", "new"), setOf("pin", "old", "new", "phone"), 28 * day))
         assertEquals(1.5, Usage(1.0, 0).plusLaunch(14 * day).score, 1e-9)
     }
+
+    @Test fun sectionsSitMidScreenUnlessTheyNeedTheRoom() {
+        assertEquals(450, sectionTop(1000, 100))
+        assertEquals(200, sectionTop(1000, 800))
+        assertEquals(0, sectionTop(1000, 3000))
+    }
 }

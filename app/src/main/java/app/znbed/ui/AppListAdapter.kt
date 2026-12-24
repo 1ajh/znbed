@@ -2,12 +2,13 @@ package app.znbed.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
-import android.graphics.drawable.Drawable
+import android.graphics.drawable.ColorDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
-import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
@@ -15,34 +16,50 @@ import app.znbed.data.IconStore
 import app.znbed.logic.AppEntry
 import app.znbed.logic.sectionOf
 
-/** One app: a single text view with the icon as its start drawable, the cheapest row there is. */
-class AppRow(context: Context, private val icons: IconStore, private val iconPx: Int, heightPx: Int) : TextView(context) {
+/** One app: a single full-width text view with its icon, the cheapest row there is. */
+class AppRow(context: Context, private val icons: IconStore, private val style: Style, heightPx: Int) : TextView(context) {
     var app: AppEntry? = null
         private set
 
-    init {
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx)
-        gravity = Gravity.CENTER_VERTICAL
-        setTextColor(-1)
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-        compoundDrawablePadding = iconPx / 2
-        isHapticFeedbackEnabled = true
+    /** Shown in the margin on the first app of each letter, so letters take no rows of their own. */
+    private var letter: Char? = null
+    private val letterPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0x99FFFFFF.toInt()
+        textAlign = Paint.Align.CENTER
+        typeface = this@AppRow.style.typeface
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics)
     }
 
-    fun bind(entry: AppEntry) {
+    init {
+        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, heightPx)
+        setPadding(style.left, 0, style.right, 0)
+        gravity = Gravity.CENTER_VERTICAL
+        style.apply(this, style.look.text.row)
+        maxLines = 1
+        ellipsize = TextUtils.TruncateAt.END
+        compoundDrawablePadding = style.dp(14)
+    }
+
+    fun bind(entry: AppEntry, letter: Char? = null) {
         app = entry
+        this.letter = letter
         text = entry.label
         val bitmap = icons.ready(entry)
-        setIcon(bitmap?.let { BitmapDrawable(resources, it) })
+        setIcon(bitmap?.let { BitmapDrawable(resources, it) } ?: ColorDrawable(0))
         if (bitmap == null) icons.load(entry) { if (app == entry) setIcon(BitmapDrawable(resources, it)) }
     }
 
-    private fun setIcon(d: Drawable?) {
-        val icon = d ?: android.graphics.drawable.ColorDrawable(0)
-        icon.setBounds(0, 0, iconPx, iconPx)
-        setCompoundDrawablesRelative(icon, null, null, null)
+    private fun setIcon(icon: android.graphics.drawable.Drawable) {
+        icon.setBounds(0, 0, style.icon, style.icon)
+        setCompoundDrawables(icon, null, null, null)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        letter?.let {
+            val y = (height - letterPaint.ascent() - letterPaint.descent()) / 2
+            canvas.drawText(it.toString(), (style.left - style.dp(Style.MARGIN_DP / 2)).toFloat(), y, letterPaint)
+        }
     }
 }
 
@@ -50,51 +67,55 @@ class AppListAdapter(
     private val newRow: () -> AppRow,
     private val onTap: (AppRow) -> Unit,
     private val onHold: (AppRow) -> Unit,
-) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-    private var items: List<Any> = emptyList() // Char is a header, AppEntry is an app
-    private var headers: Map<Char, Int> = emptyMap()
+) : RecyclerView.Adapter<AppListAdapter.Holder>() {
+    class Holder(val row: AppRow) : RecyclerView.ViewHolder(row)
 
-    /** [apps] in display order. Search results are shown without letter headers. */
+    private var apps: List<AppEntry> = emptyList()
+    private var sections: List<Char> = emptyList() // one per app; empty while searching
+
+    /** Apps outside this letter are dimmed. */
+    var focus: Char? = null
+        private set
+
+    /** [items] in display order. Search results have no letters. */
     @SuppressLint("NotifyDataSetChanged")
-    fun submit(apps: List<AppEntry>, withHeaders: Boolean) {
-        val next = ArrayList<Any>(apps.size + 27)
-        val at = HashMap<Char, Int>()
-        for (app in apps) {
-            if (withHeaders) sectionOf(app.label).let { if (it !in at) { at[it] = next.size; next += it } }
-            next += app
-        }
-        if (next == items) return
-        items = next
-        headers = at
+    fun submit(items: List<AppEntry>, withLetters: Boolean) {
+        val next = if (withLetters) items.map { sectionOf(it.label) } else emptyList()
+        if (items == apps && next == sections) return
+        apps = items
+        sections = next
         notifyDataSetChanged()
     }
 
-    fun positionOf(letter: Char): Int? = headers[letter]
-    fun firstApp(): AppEntry? = items.firstOrNull { it is AppEntry } as AppEntry?
+    /** Position of the letter's first app and how many apps it has. */
+    fun section(letter: Char): Pair<Int, Int>? =
+        sections.indexOf(letter).takeIf { it >= 0 }?.let { it to sections.count { c -> c == letter } }
 
-    override fun getItemCount() = items.size
-    override fun getItemViewType(position: Int) = if (items[position] is Char) 0 else 1
+    fun first(): AppEntry? = apps.firstOrNull()
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-        val view: View = if (viewType == 0) header(parent.context) else newRow().also { row ->
-            row.setOnClickListener { onTap(row) }
-            row.setOnLongClickListener { onHold(row); true }
-        }
-        return object : RecyclerView.ViewHolder(view) {}
-    }
-
-    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
-        when (val item = items[position]) {
-            is AppEntry -> (holder.itemView as AppRow).bind(item)
-            else -> (holder.itemView as TextView).text = item.toString()
+    /** Changes only the rows on screen; rows bound later pick it up themselves. */
+    fun focusOn(letter: Char?, list: RecyclerView) {
+        if (letter == focus) return
+        focus = letter
+        for (i in 0 until list.childCount) {
+            val holder = list.getChildViewHolder(list.getChildAt(i)) as Holder
+            holder.row.alpha = alphaAt(holder.bindingAdapterPosition)
         }
     }
 
-    private fun header(context: Context) = TextView(context).apply {
-        val d = resources.displayMetrics.density
-        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (40 * d).toInt())
-        gravity = Gravity.CENTER_VERTICAL
-        setTextColor(0x99FFFFFF.toInt())
-        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+    private fun alphaAt(position: Int) =
+        if (focus == null || sections.getOrNull(position) == null || sections[position] == focus) 1f else 0.3f
+
+    override fun getItemCount() = apps.size
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(newRow()).also { h ->
+        h.row.setOnClickListener { onTap(h.row) }
+        h.row.setOnLongClickListener { onHold(h.row); true }
+    }
+
+    override fun onBindViewHolder(holder: Holder, position: Int) {
+        val letter = sections.getOrNull(position)
+        holder.row.bind(apps[position], letter?.takeIf { position == 0 || sections[position - 1] != it })
+        holder.row.alpha = alphaAt(position)
     }
 }

@@ -12,6 +12,7 @@ data class Config(
     val usage: Map<String, Usage> = emptyMap(),
     val auto: List<String> = emptyList(),
     val autoAt: Long = 0,
+    val look: Look = Look(),
 ) {
     fun toJson(): String = JSONObject()
         .put("version", 1)
@@ -23,6 +24,7 @@ data class Config(
         })
         .put("auto", JSONArray(auto))
         .put("autoAt", autoAt)
+        .put("look", look.toJson())
         .toString(2)
 
     companion object {
@@ -39,6 +41,7 @@ data class Config(
                 }.orEmpty(),
                 auto = o.strings("auto"),
                 autoAt = o.optLong("autoAt"),
+                look = Look.fromJson(o.optJSONObject("look")),
             )
         }
 

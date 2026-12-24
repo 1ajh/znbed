@@ -16,7 +16,7 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 /** Icons at exactly the size drawn: memory first, then disk, then the system. */
-class IconStore(private val context: Context, private val source: AppSource, private val sizePx: Int) {
+class IconStore(private val context: Context, private val source: AppSource, val sizePx: Int) {
     private val dir = File(context.cacheDir, "icons").apply { mkdirs() }
     private val main = Handler(Looper.getMainLooper())
     private val now: Executor = Executors.newSingleThreadExecutor()
