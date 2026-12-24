@@ -150,6 +150,9 @@ class WeatherSource(private val context: Context) {
     } catch (e: JSONException) {
         Log.w("znbed", "The weather answer made no sense", e)
         null
+    } catch (e: RuntimeException) { // some phones let you take away an app's internet
+        Log.w("znbed", "Can't ask for weather", e)
+        null
     }
 
     private fun get(url: String): String {

@@ -15,6 +15,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.LauncherApps
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.net.ConnectivityManager
@@ -121,6 +122,7 @@ class HomeActivity : Activity(), AppActions {
     var editing = false
         private set
     private var editWhenReady = false
+    private var justStacked = false
     private var pending: AppWidgetProviderInfo? = null
     private var pendingId = 0
     private var pendingOffer: LauncherApps.PinItemRequest? = null
@@ -133,7 +135,6 @@ class HomeActivity : Activity(), AppActions {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        app.widgets.keepOnly(config.tiles.mapTo(HashSet()) { it.id })
         rebuild()
         if (Build.VERSION.SDK_INT >= 33) {
             onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { show(Mode.HOME) }
@@ -149,6 +150,8 @@ class HomeActivity : Activity(), AppActions {
         weatherTile = null
         agendaTile = null
         noteTile = null
+        // See-through windows must say so, or Android leaves old frames behind new ones.
+        window.setFormat(if (style.look.backdrop == Backdrop.BLACK) PixelFormat.OPAQUE else PixelFormat.TRANSLUCENT)
         window.setBackgroundDrawable(ColorDrawable(style.scrim))
         if (style.look.backdrop == Backdrop.BLACK) window.clearFlags(FLAG_SHOW_WALLPAPER) else window.addFlags(FLAG_SHOW_WALLPAPER)
         setContentView(build())
@@ -157,6 +160,11 @@ class HomeActivity : Activity(), AppActions {
         list.post {
             if (mode == Mode.HOME) listPane.visibility = View.INVISIBLE
             preload()
+            // Asking Android which widgets it holds is slow, so not before home is on screen.
+            app.io.execute {
+                val held = app.widgets.held()
+                runOnUiThread { app.widgets.free(held.filter { id -> id != pendingId && id !in removed && config.tiles.none { it.id == id } }) }
+            }
         }
     }
 
@@ -309,12 +317,14 @@ class HomeActivity : Activity(), AppActions {
         undoBar.postDelayed(hideUndoLater, time.toLong())
     }
 
+    private val removed = ArrayList<Int>()
     private val hideUndoLater = Runnable { hideUndo() }
     private fun hideUndo() {
         undo = null
         undoBar.visibility = View.GONE
         // A removed widget is only let go once it can't be undone any more.
-        app.widgets.keepOnly(config.tiles.mapTo(HashSet()) { it.id } + pendingId)
+        app.widgets.free(removed.filter { id -> config.tiles.none { it.id == id } })
+        removed.clear()
     }
 
     private fun render() {
@@ -368,6 +378,8 @@ class HomeActivity : Activity(), AppActions {
         listPane.visibility = if (next == Mode.HOME) View.INVISIBLE else View.VISIBLE
         webSearch.visibility = View.GONE
         query.visibility = if (next == Mode.SEARCH) View.VISIBLE else View.GONE
+        // A full list is hard to read on a photo.
+        if (style.look.backdrop != Backdrop.BLACK) window.setBackgroundDrawable(ColorDrawable(if (next == Mode.HOME) style.scrim else LIST_SCRIM))
         settingsButton.visibility = if (next == Mode.HOME) View.VISIBLE else View.GONE
         rail.visibility = if (next == Mode.SEARCH) View.GONE else View.VISIBLE
         if (next != Mode.LIST) {
@@ -512,6 +524,8 @@ class HomeActivity : Activity(), AppActions {
 
     private fun stopEditing() {
         editing = false
+        if (justStacked) Toast.makeText(this, R.string.stacked, Toast.LENGTH_SHORT).show()
+        justStacked = false
         shelf.editing = false
         shelf.selected = null
         renderEditBar()
@@ -555,6 +569,7 @@ class HomeActivity : Activity(), AppActions {
             else if (units(config.tiles).size > 1) button(getString(R.string.stack)) { stackTile(tile) }
             button(getString(R.string.remove)) {
                 stopEditing()
+                removed += tile.id
                 change(config.copy(tiles = without(config.tiles, tile.id)), getString(R.string.widget_removed))
             }
         }
@@ -574,7 +589,7 @@ class HomeActivity : Activity(), AppActions {
             val next = stackOnto(config.tiles, tile.id, other.id)
             next.find { it.id == tile.id }?.let { app.fronts[it.stack] = it.id }
             arrange(next)
-            Toast.makeText(this, R.string.stacked, Toast.LENGTH_SHORT).show()
+            justStacked = true
         }
         if (others.size == 1) return onto(others[0])
         AlertDialog.Builder(this).setTitle(R.string.stack_with)
@@ -655,7 +670,7 @@ class HomeActivity : Activity(), AppActions {
         pendingOffer = null
         if (tile != null) offer?.takeIf { it.isValid }?.accept(Bundle().apply { putInt(AppWidgetManager.EXTRA_APPWIDGET_ID, id) })
         if (tile == null) {
-            app.widgets.keepOnly(config.tiles.mapTo(HashSet()) { it.id })
+            app.widgets.free(listOf(id))
             return
         }
         app.save(config.copy(tiles = config.tiles + tile))
@@ -824,6 +839,7 @@ class HomeActivity : Activity(), AppActions {
         addView(filler, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(topRows, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(searchButton, LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)).apply { setMargins(style.left, dp(8), style.right, dp(BAR_GAP_DP)) })
+        defaultFocusHighlightEnabled = false // with a keyboard, Android would grey out all of home
         setOnLongClickListener { if (!rail.blocksTaps) edit(null); true }
         setOnClickListener { if (editing) stopEditing() }
     }
@@ -882,7 +898,6 @@ class HomeActivity : Activity(), AppActions {
         }
         orientation = LinearLayout.VERTICAL
         visibility = View.GONE
-        if (style.look.backdrop == Backdrop.WALLPAPER) setBackgroundColor(0x99000000.toInt())
         addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         addView(webSearch, LinearLayout.LayoutParams(MATCH_PARENT, dp(56)))
         addView(query, LinearLayout.LayoutParams(MATCH_PARENT, dp(BAR_DP)).apply { setMargins(dp(16), dp(4), dp(16), dp(BAR_GAP_DP)) })
@@ -913,6 +928,7 @@ class HomeActivity : Activity(), AppActions {
         private const val CONFIGURE = 3
         private const val HOME_ROLE = 4
         private const val CALENDAR = 5
+        private const val LIST_SCRIM = 0xCC000000.toInt()
         private const val DAY_MS = 24 * 60 * 60 * 1000L
         private const val BAR_DP = 48
         private const val BAR_GAP_DP = 10

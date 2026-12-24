@@ -5,7 +5,11 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:popupMenuStyle">@style/Menu</item>
         <item name="android:windowLightStatusBar">false</item>
+    </style>
+    <style name="Menu" parent="@android:style/Widget.DeviceDefault.PopupMenu">
+        <item name="android:popupBackground">@drawable/menu</item>
     </style>
     <!-- Only its dialog shows -->
     <style name="Theme.Znbed.Dialog" parent="@android:style/Theme.DeviceDefault.Dialog.NoActionBar">

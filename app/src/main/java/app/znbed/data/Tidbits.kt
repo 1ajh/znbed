@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract.Attendees
 import android.provider.CalendarContract.Instances
 import android.util.Log
 import java.time.Instant
@@ -44,7 +45,8 @@ class Tidbits(private val context: Context, private val io: Executor) {
         ContentUris.appendId(range, now)
         ContentUris.appendId(range, now + WEEK)
         val columns = arrayOf(Instances.EVENT_ID, Instances.TITLE, Instances.BEGIN, Instances.END, Instances.ALL_DAY)
-        val wanted = "${Instances.VISIBLE} = 1 AND ${Instances.SELF_ATTENDEE_STATUS} != ${Instances.STATUS_CANCELED}"
+        val wanted = "${Instances.VISIBLE} = 1 AND IFNULL(${Instances.STATUS}, 0) != ${Instances.STATUS_CANCELED} AND " +
+            "IFNULL(${Instances.SELF_ATTENDEE_STATUS}, 0) != ${Attendees.ATTENDEE_STATUS_DECLINED}"
         context.contentResolver.query(range.build(), columns, wanted, null, "${Instances.BEGIN} ASC")?.use { c ->
             val found = ArrayList<Event>()
             while (c.moveToNext() && found.size < MAX_EVENTS) {

@@ -68,7 +68,7 @@ class Style(private val context: Context, val look: Look) {
     fun apply(view: TextView, sp: Float) {
         view.setTextColor(ink)
         // Text straight on a photo needs an edge of its own.
-        if (look.backdrop == Backdrop.WALLPAPER) view.setShadowLayer(6 * density, 0f, density, 0xB0000000.toInt())
+        if (look.backdrop == Backdrop.WALLPAPER) view.setShadowLayer(5 * density, 0f, 0f, 0xE6000000.toInt())
         view.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp)
         view.typeface = typeface
     }

@@ -107,18 +107,20 @@ class Widgets(private val context: Context) {
         return config.copy(tiles = gone.fold(config.tiles) { left, t -> without(left, t.id) }) to gone.size
     }
 
-    /** Frees widgets that are no longer on home. */
-    fun keepOnly(ids: Set<Int>) = attempt("clean up") {
-        host.appWidgetIds.filter { it !in ids }.forEach(host::deleteAppWidgetId)
+    /** Every widget Android keeps for znbed. Slow. */
+    fun held(): List<Int> {
+        var ids = emptyList<Int>()
+        attempt("list") { ids = host.appWidgetIds.toList() }
+        return ids
     }
+
+    /** Lets go of widgets that are no longer on home. */
+    fun free(ids: List<Int>) = ids.filter { it >= 0 }.forEach { attempt("clean up") { host.deleteAppWidgetId(it) } }
 
     private fun attempt(what: String, action: () -> Unit) = try {
         action()
         true
     } catch (e: RuntimeException) {
-        Log.w("znbed", "Widgets: couldn't $what", e)
-        false
-    } catch (e: android.content.ActivityNotFoundException) {
         Log.w("znbed", "Widgets: couldn't $what", e)
         false
     }

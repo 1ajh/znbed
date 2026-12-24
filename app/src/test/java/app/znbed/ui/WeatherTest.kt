@@ -105,6 +105,15 @@ class WeatherTest : HomeTest() {
         assertEquals(temp, s.also { it.download = ::answer; time += 120_000 }.ask()!!.temp, 0.0)
     }
 
+    @Test fun aPhoneThatBlocksInternetIsJustOffline() {
+        val s = source()
+        s.download = { throw SecurityException("no INTERNET permission") }
+        assertNull(s.ask())
+        s.download = ::answer
+        time += 120_000
+        assertEquals("and it asks again later", temp, s.ask()!!.temp, 0.0)
+    }
+
     @Test fun offMeansNothingIsSent() {
         source().ask(WeatherPrefs())
         assertEquals(emptyList<String>(), urls)

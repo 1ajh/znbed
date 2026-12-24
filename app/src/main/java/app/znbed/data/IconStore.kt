@@ -51,8 +51,8 @@ class IconStore(
     private fun fetch(app: AppEntry): Bitmap? = ready(app) ?: try {
         val prefix = Integer.toHexString(app.key.hashCode()) + "-"
         val file = File(dir, "$prefix${app.iconVersion}-$sizePx-$style.png")
-        val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.HARDWARE }
-        (BitmapFactory.decodeFile(file.path, options) ?: draw(app, prefix, file))?.also { memory.put(id(app), it) }
+        // Ordinary bitmaps: a graphics buffer for each small icon costs more than it saves, just when home first draws.
+        (BitmapFactory.decodeFile(file.path) ?: draw(app, prefix, file))?.also { memory.put(id(app), it); it.prepareToDraw() }
     } catch (e: RuntimeException) {
         Log.w("znbed", "No icon for ${app.key}", e)
         null
@@ -75,6 +75,6 @@ class IconStore(
             file.delete()
             Log.w("znbed", "Couldn't cache an icon", e)
         }
-        return bitmap.copy(Bitmap.Config.HARDWARE, false) ?: bitmap
+        return bitmap
     }
 }

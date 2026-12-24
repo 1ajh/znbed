@@ -44,7 +44,9 @@ import app.znbed.data.WeatherAt
 import app.znbed.data.WeatherPrefs
 import app.znbed.logic.topApps
 import org.json.JSONException
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 
 /**
  * A short menu that says what is set now, with one page per topic. Pages that change the look
@@ -322,9 +324,9 @@ class SettingsActivity : Activity() {
         runOnUiThread { Toast.makeText(this, if (ok) R.string.exported else R.string.export_failed, Toast.LENGTH_LONG).show() }
     }
 
-    private fun import(uri: Uri) = app.io.execute {
+    internal fun import(uri: Uri) = app.io.execute {
         val next = try {
-            contentResolver.openInputStream(uri)?.use { app.widgets.keepKnown(Config.fromBackup(it.readNBytes(Config.MAX_BACKUP).decodeToString())) }
+            contentResolver.openInputStream(uri)?.use { app.widgets.keepKnown(Config.fromBackup(readBackup(it))) }
         } catch (e: IOException) {
             Log.w("znbed", "Import failed", e)
             null
@@ -336,6 +338,18 @@ class SettingsActivity : Activity() {
             null
         }
         runOnUiThread { if (!isDestroyed) confirmImport(next) }
+    }
+
+    /** Android 12 has no readNBytes. */
+    private fun readBackup(from: InputStream): String {
+        val out = ByteArrayOutputStream()
+        val part = ByteArray(8192)
+        while (true) {
+            val n = from.read(part)
+            if (n < 0) return out.toString("UTF-8")
+            out.write(part, 0, n)
+            if (out.size() > Config.MAX_BACKUP) throw IOException("too big for a backup")
+        }
     }
 
     private fun confirmImport(found: Pair<Config, Int>?) {

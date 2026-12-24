@@ -162,6 +162,25 @@ class FeatureTest : HomeTest() {
             assertThrows(JSONException::class.java) { Config.fromBackup(bad) }
     }
 
+    @Test fun aBackupFileIsReadAndAsksFirst() {
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        val uri = android.net.Uri.parse("content://files/znbed.json")
+        fun open(bytes: ByteArray) {
+            org.robolectric.shadows.ShadowAlertDialog.reset()
+            shadowOf(s.contentResolver).registerInputStream(uri, bytes.inputStream())
+            s.import(uri)
+            Thread.sleep(300)
+            idle(50)
+        }
+        open(ByteArray(Config.MAX_BACKUP + 1) { ' '.code.toByte() })
+        assertNull("too big", org.robolectric.shadows.ShadowAlertDialog.getLatestDialog())
+        open(app().config.copy(note = "héllo " + "x".repeat(20_000)).toJson().toByteArray())
+        assertEquals("nothing changes before you agree", "", app().config.note)
+        (org.robolectric.shadows.ShadowAlertDialog.getLatestDialog() as android.app.AlertDialog).getButton(android.app.AlertDialog.BUTTON_POSITIVE).performClick()
+        idle(50)
+        assertTrue(app().config.note.startsWith("héllo xxx"))
+    }
+
     @Test fun shortcutNamesSurviveOddIds() {
         val user = Process.myUserHandle()
         for (id in listOf("a", "https://x.com/a#b/c", "with space#0")) {

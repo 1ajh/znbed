@@ -14,6 +14,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.widget.SeekBar
 import app.znbed.R
+import app.znbed.data.Backdrop
 import app.znbed.logic.OTHER
 import app.znbed.logic.RailSelector
 import app.znbed.logic.railBox
@@ -63,6 +64,7 @@ class LetterRailView(context: Context, private val style: Style) : View(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = this@LetterRailView.style.typeface
+        if (this@LetterRailView.style.look.backdrop == Backdrop.WALLPAPER) setShadowLayer(6 * resources.displayMetrics.density, 0f, 0f, 0xB0000000.toInt())
     }
     private var pointer = -1
     private var fingerX = 0f
