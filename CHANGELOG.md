@@ -4,6 +4,7 @@
 
 - znbed has a licence: free for noncommercial use, and shared versions must publish their source and give credit
 - Settings > About links to the source and shows the licences of the libraries znbed uses
+- Weather refreshes as soon as the connection returns, even if it just failed
 
 ## 0.9
 

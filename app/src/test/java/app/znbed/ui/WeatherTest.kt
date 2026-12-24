@@ -114,6 +114,33 @@ class WeatherTest : HomeTest() {
         assertEquals("and it asks again later", temp, s.ask()!!.temp, 0.0)
     }
 
+    @Test fun aReturningConnectionIsTriedAtOnce() {
+        val s = source()
+        s.connected(1)
+        online = false
+        assertNull(s.ask())
+        online = true
+        time += 4_000
+        s.connected(1)
+        assertNull("same connection: wait a minute", s.ask())
+        s.connected(2)
+        assertEquals(temp, s.ask()!!.temp, 0.0)
+        assertEquals(2, urls.size)
+    }
+
+    @Test fun aConnectionThatReturnsDuringAFailingTryIsUsed() {
+        val s = source()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        var first = true
+        s.download = { url -> if (first) { first = false; gate.await(); throw IOException("offline") } else answer(url) }
+        s.refresh(berlin) {}
+        s.connected(2)
+        gate.countDown()
+        repeat(3) { Thread.sleep(150); idle(10) }
+        assertEquals(temp, s.current(berlin)!!.temp, 0.0)
+        assertEquals(1, urls.size)
+    }
+
     @Test fun offMeansNothingIsSent() {
         source().ask(WeatherPrefs())
         assertEquals(emptyList<String>(), urls)

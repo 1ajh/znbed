@@ -53,6 +53,8 @@ class WeatherSource(private val context: Context) {
     private var busy = false
     private var triedAt = 0L
     private var triedFor: String? = null
+    private var network = 0L
+    private var again = false
 
     /** Replaced in tests. */
     internal var download: (String) -> String = ::get
@@ -78,7 +80,15 @@ class WeatherSource(private val context: Context) {
 
     fun mayLocate() = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    /** Asks again if the weather is over an hour old, at most once a minute. */
+    /** A new connection is worth a try straight away, even if the last one just failed or is still failing. */
+    fun connected(handle: Long) {
+        if (handle == network) return
+        network = handle
+        triedFor = null
+        again = busy
+    }
+
+    /** Asks again if the weather is over an hour old, at most once a minute on the same connection. */
     fun refresh(prefs: WeatherPrefs, done: () -> Unit) {
         val now = clock()
         if (prefs.at == WeatherAt.OFF || busy) return
@@ -88,12 +98,16 @@ class WeatherSource(private val context: Context) {
         triedAt = now
         triedFor = prefs.key
         if (prefs.at == WeatherAt.CITY) fetch(prefs, prefs.lat, prefs.lon, done)
-        else locate { lat, lon -> if (lat == null || lon == null) finish(done) else fetch(prefs, lat, lon, done) }
+        else locate { lat, lon -> if (lat == null || lon == null) finish(prefs, done) else fetch(prefs, lat, lon, done) }
     }
 
-    private fun finish(done: () -> Unit) {
+    private fun finish(prefs: WeatherPrefs, done: () -> Unit) {
         busy = false
         done()
+        if (!again) return
+        again = false
+        triedFor = null
+        refresh(prefs, done)
     }
 
     @SuppressLint("MissingPermission") // checked first
@@ -122,7 +136,7 @@ class WeatherSource(private val context: Context) {
         }
         main.post {
             if (answer != null) { saved = answer.second; savedFor = prefs.key }
-            finish(done)
+            finish(prefs, done)
         }
     }
 

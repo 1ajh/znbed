@@ -567,7 +567,9 @@ class SettingsActivity : Activity() {
     }
 
     private fun showLicences(title: Int, licences: String) {
-        val text = label(12f, licences).apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
+        // The files are wrapped for a wide screen; let the phone wrap them instead.
+        val flowing = licences.split(Regex("\\n\\s*\\n")).joinToString("\n\n") { it.trim().replace(Regex("\\s+"), " ") }
+        val text = label(12f, flowing).apply { setPadding(dp(20), dp(12), dp(20), dp(12)) }
         AlertDialog.Builder(this).setTitle(title)
             .setView(ScrollView(this).apply { addView(text) }).setPositiveButton(R.string.close, null).show()
     }

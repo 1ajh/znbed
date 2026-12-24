@@ -248,7 +248,10 @@ class HomeActivity : Activity(), AppActions {
 
     private var listening = false
     private val online = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = refreshWeather()
+        override fun onAvailable(network: Network) {
+            app.weather.connected(network.networkHandle)
+            refreshWeather()
+        }
     }
 
     private fun refreshWeather() {
