@@ -70,7 +70,7 @@ object Icons {
     }
 
     /** Raise this when the drawing changes, so phones don't keep showing icons cached by an older version. */
-    const val DRAWING = 5
+    const val DRAWING = 7
 
     fun Drawable.drawIn(canvas: Canvas, from: Int, to: Int) {
         setBounds(from, from, to, to)

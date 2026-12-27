@@ -86,6 +86,40 @@ class Symbols private constructor(private val size: Int) {
     }
 
     private fun FloatArray?.takeIfSensible() = this?.let { withoutPlate(it)?.takeIf(::sensible) ?: it.takeIf(::sensible) }
+        ?.let { withoutSlices(it)?.takeIf(::sensible) ?: it }
+
+    /**
+     * A picture as wide as the icon leaves slices of background on opposite sides, cut off by the icon's edge.
+     * Without those, or null if there are none.
+     */
+    private fun withoutSlices(mask: FloatArray): FloatArray? {
+        val piece = IntArray(mask.size) // 0: not looked at yet
+        val queue = IntArray(mask.size)
+        val slices = HashSet<Int>()
+        val specks = HashSet<Int>()
+        var n = 0
+        for (first in mask.indices) {
+            if (piece[first] != 0 || !inDisc[first] || mask[first] <= 0.1f) continue
+            n++
+            var at = 0
+            var end = 0
+            fun visit(i: Int) { if (piece[i] == 0 && inDisc[i] && mask[i] > 0.1f) { piece[i] = n; queue[end++] = i } }
+            visit(first)
+            while (at < end) {
+                val i = queue[at++]
+                if (radius(i) > 0.89f) slices += n
+                visit(i - 1); visit(i + 1); visit(i - size); visit(i + size) // the disc never reaches the border
+            }
+            if (end < discArea / 500) specks += n
+        }
+        slices -= specks
+        if (slices.size < 2) return null
+        val cut = mask.indices.filter { piece[it] in slices }
+        val c = (size - 1) / 2.0
+        // On one side only, it is more likely a symbol that runs off the icon.
+        if (hypot(cut.map { it % size }.average() - c, cut.map { it / size }.average() - c) > size * 0.06) return null
+        return FloatArray(mask.size) { if (piece[it] in slices || piece[it] in specks) 0f else mask[it] }
+    }
 
     /**
      * Phones and icon themes put things around a symbol: an even gray plate, a thin bright rim, or both, at any size.

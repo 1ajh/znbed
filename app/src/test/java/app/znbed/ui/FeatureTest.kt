@@ -312,6 +312,28 @@ class FeatureTest : HomeTest() {
         }
     }
 
+    @Test fun slicesOfBackgroundAreNotPartOfTheSymbol() {
+        fun icon(top: Boolean, bottom: Boolean) = android.graphics.drawable.AdaptiveIconDrawable(
+            android.graphics.drawable.ColorDrawable(0xFF2255AA.toInt()), object : android.graphics.drawable.Drawable() {
+                override fun draw(c: android.graphics.Canvas) {
+                    val p = android.graphics.Paint(1).apply { color = -1 }
+                    c.scale(bounds.width() / 270f, bounds.width() / 270f, 0f, 0f)
+                    c.translate(bounds.left * 270f / bounds.width() + 45f, bounds.top * 270f / bounds.width() + 45f) // 0..180 is what shows
+                    c.drawRect(65f, 60f, 115f, 120f, p)
+                    if (top) c.drawRect(-45f, -45f, 225f, 30f, p)
+                    if (bottom) c.drawRect(-45f, 150f, 225f, 225f, p)
+                    if (top && bottom) for (x in listOf(12f, 166f)) c.drawRect(x, 80f, x + 2f, 82f, p)
+                }
+                override fun setAlpha(a: Int) = Unit
+                override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
+                @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            })
+        fun rows(b: android.graphics.Bitmap) = (0 until 90).count { y -> android.graphics.Color.alpha(b.getPixel(45, y)) > 100 }
+        val plain = rows(app.znbed.data.Symbols.of(icon(false, false), 90)!!)
+        assertEquals(plain.toFloat(), rows(app.znbed.data.Symbols.of(icon(true, true), 90)!!).toFloat(), 2f)
+        assertTrue("on one side it stays", rows(app.znbed.data.Symbols.of(icon(false, true), 90)!!) < plain)
+    }
+
     @Test fun withoutASymbolTheDrawnIconComesBeforeTheLetter() {
         val plain = android.graphics.drawable.ColorDrawable(android.graphics.Color.RED)
         val drawn = app.znbed.data.LineIcons(home).draw(android.content.ComponentName("com.discord", "x"), 90)!!
