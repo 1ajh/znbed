@@ -6,8 +6,8 @@
     <string name="hidden_apps">Hidden apps</string>
     <string name="hidden_apps_hint">Tap an app to show it again</string>
     <string name="no_hidden_apps">No hidden apps</string>
-    <string name="pin">Pin to home</string>
-    <string name="unpin">Unpin from home</string>
+    <string name="pin">Pin</string>
+    <string name="unpin">Unpin</string>
     <string name="rename">Rename</string>
     <string name="hide">Hide</string>
     <string name="app_info">App info</string>
@@ -17,6 +17,10 @@
     <string name="undo">Undo</string>
     <string name="pinned_msg">Pinned %s</string>
     <string name="unpinned_msg">Unpinned %s</string>
+    <string name="moved_msg">Moved %s</string>
+    <string name="reorder">Reorder</string>
+    <string name="drag_hint">Hold and drag to move it</string>
+    <string name="updated">updated %s</string>
     <string name="hidden_msg">Hid %s</string>
     <string name="shown_msg">%s is back in your list</string>
     <string name="renamed_msg">Renamed to %s</string>
@@ -52,7 +56,7 @@
     <string name="high">High</string>
     <string name="huge">Huge</string>
     <string name="bold">Bold</string>
-    <string name="contrast">Contrast</string>
+    <string name="high_contrast">High contrast</string>
     <string name="normal">Normal</string>
     <string name="icons">Icons</string>
     <string name="calm">Calm</string>
@@ -188,9 +192,9 @@
     <string name="alerts">Alerts</string>
     <string name="apps_hint">Home apps, hidden apps</string>
     <string name="home_apps">Apps on home</string>
-    <string name="home_apps_hint">Order your pinned apps</string>
-    <string name="no_pins">Hold any app and choose Pin to home. Pinned apps stay put, in the order you set here.</string>
-    <string name="pins_hint">Pinned apps come first, in this order.</string>
+    <string name="home_apps_hint">Reorder or remove your pinned apps</string>
+    <string name="no_pins">Hold any app and choose Pin. Pinned apps stay put, in the order you set here.</string>
+    <string name="pins_hint">Pinned apps come first, in this order. You can also hold an app on home and drag it.</string>
     <string name="move_up">Move %s up</string>
     <string name="move_down">Move %s down</string>
     <string name="unpin_named">Unpin %s</string>

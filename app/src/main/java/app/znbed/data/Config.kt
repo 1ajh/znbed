@@ -23,6 +23,8 @@ data class Config(
     val note: String = "",
     /** Whether home fills up with the apps you use most after your pins. */
     val fill: Boolean = true,
+    /** Whether older widgets that are made to be square have been turned into squares. */
+    val squared: Boolean = false,
 ) {
     fun toJson(): String = JSONObject()
         .put("version", 1)
@@ -37,6 +39,7 @@ data class Config(
         .put("look", look.toJson())
         .put("note", note)
         .put("fill", fill)
+        .put("squared", squared)
         .put("weather", weather.toJson())
         .put("widgetAlign", tileAlign.name.lowercase())
         .put("widgets", JSONArray(tiles.map { t ->
@@ -63,6 +66,7 @@ data class Config(
                 look = Look.fromJson(o.optJSONObject("look")),
                 note = o.optString("note"),
                 fill = o.optBoolean("fill", true),
+                squared = o.optBoolean("squared"),
                 weather = WeatherPrefs.fromJson(o.optJSONObject("weather")),
                 tileAlign = Align.entries.find { it.name.equals(o.optString("widgetAlign"), true) } ?: Align.LEFT,
                 tiles = o.optJSONArray("widgets")?.let { a ->

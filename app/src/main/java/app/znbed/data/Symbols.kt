@@ -39,7 +39,7 @@ class Symbols private constructor(private val size: Int) {
     private fun find(icon: Drawable): FloatArray? {
         val adaptive = icon as? AdaptiveIconDrawable
         if (Build.VERSION.SDK_INT >= 33) adaptive?.monochrome?.let { own ->
-            opacity(pixels(layer(own.mutate()))).takeIf(::sensible)?.let { return it }
+            opacity(pixels(layer(own.mutate()))).takeIfSensible()?.let { return it }
         }
         if (adaptive != null) {
             val back = pixels(layer(adaptive.background))
@@ -66,7 +66,7 @@ class Symbols private constructor(private val size: Int) {
     }
 
     /** The symbol centered and at the same size as every other, whatever size its icon drew it. */
-    private fun fit(mask: FloatArray, out: Int): Bitmap {
+    private fun fit(mask: FloatArray, out: Int): Bitmap? {
         val px = IntArray(mask.size) { if (inDisc[it]) Color.argb((mask[it] * 255).toInt(), 255, 255, 255) else 0 }
         val picture = Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
         val used = mask.indices.filter { inDisc[it] && mask[it] > 0.4f }
@@ -76,6 +76,7 @@ class Symbols private constructor(private val size: Int) {
         val bottom = used.maxOf { it / size } + 1
         val w = (right - left).toFloat()
         val h = (bottom - top).toFloat()
+        if (max(w, h) > WORDS * minOf(w, h)) return null
         val scale = minOf(SIDE * out / max(w, h), DIAGONAL * out / hypot(w, h))
         return Icons.bitmap(out) { c ->
             c.translate(out / 2f, out / 2f)
@@ -84,14 +85,55 @@ class Symbols private constructor(private val size: Int) {
         }
     }
 
-    private fun FloatArray?.takeIfSensible() = this?.let(::withoutPlate)?.takeIf(::sensible)
+    private fun FloatArray?.takeIfSensible() = this?.let { withoutPlate(it)?.takeIf(::sensible) ?: it.takeIf(::sensible) }
 
-    /** If what lies all around the symbol is evenly gray, it is the icon's plate, not part of the symbol. */
-    private fun withoutPlate(mask: FloatArray): FloatArray {
-        val around = mask.indices.filter { inDisc[it] && radius(it) > 0.82f }.map { mask[it] }.sorted()
-        val plate = around[around.size / 2]
-        if (plate !in 0.03f..0.7f || around.count { abs(it - plate) < 0.15f } < around.size * 0.8f) return mask
-        return FloatArray(mask.size) { ((mask[it] - plate - 0.05f) / (0.95f - plate)).coerceIn(0f, 1f) }
+    /**
+     * Phones and icon themes put things around a symbol: an even gray plate, a thin bright rim, or both, at any size.
+     * Without them, or null if there are none.
+     */
+    private fun withoutPlate(mask: FloatArray): FloatArray? {
+        val depth = depths(mask)
+        val shape = depth.indices.filter { depth[it] > 0 }
+        if (shape.isEmpty()) return null
+        val w = shape.maxOf { it % size } - shape.minOf { it % size } + 1
+        val h = shape.maxOf { it / size } - shape.minOf { it / size } + 1
+        val r = minOf(w, h) / 2f
+        // Only a full round or square shape can be a plate.
+        if (r < size * 0.25f || max(w, h) > 2.3f * r || shape.size < w * h * 0.74f) return null
+        fun band(from: Float, to: Float) = shape.filter { depth[it] in r * from..r * to }.map { mask[it] }.sorted()
+        val edge = band(0.13f, 0.24f)
+        if (edge.isEmpty()) return null
+        val plate = edge[edge.size / 2]
+        if (plate > 0.7f || edge.count { abs(it - plate) < 0.12f } < edge.size * 0.85f) return null
+        // A ring around nothing gray may be the symbol's own. Rims are much thinner than that.
+        if (plate < 0.03f && band(0.08f, 0.13f).let { it.isEmpty() || it[it.size / 2] > 0.05f }) return null
+        return FloatArray(mask.size) { if (depth[it] < r * 0.13f) 0f else ((mask[it] - plate - 0.05f) / (0.95f - plate)).coerceIn(0f, 1f) }
+    }
+
+    /** How far each pixel lies inside the outline of everything drawn. 0 is outside. */
+    private fun depths(mask: FloatArray): FloatArray {
+        val outside = BooleanArray(mask.size)
+        val queue = IntArray(mask.size)
+        var end = 0
+        fun visit(i: Int) { if (!outside[i] && mask[i] <= 0.08f) { outside[i] = true; queue[end++] = i } }
+        for (k in 0 until size) { visit(k); visit(mask.size - 1 - k); visit(k * size); visit(k * size + size - 1) }
+        var at = 0
+        while (at < end) {
+            val i = queue[at++]
+            if (i % size > 0) visit(i - 1)
+            if (i % size < size - 1) visit(i + 1)
+            if (i >= size) visit(i - size)
+            if (i < mask.size - size) visit(i + size)
+        }
+        val d = FloatArray(mask.size) { if (outside[it]) 0f else Float.MAX_VALUE }
+        fun look(x: Int, y: Int, dx: Int, dy: Int, step: Float) {
+            val from = if (x + dx in 0 until size && y + dy in 0 until size) d[(y + dy) * size + x + dx] else 0f
+            d[y * size + x] = minOf(d[y * size + x], from + step)
+        }
+        for (y in 0 until size) for (x in 0 until size) { look(x, y, -1, 0, 1f); look(x, y, 0, -1, 1f); look(x, y, -1, -1, 1.414f); look(x, y, 1, -1, 1.414f) }
+        for (y in size - 1 downTo 0) for (x in size - 1 downTo 0) { look(x, y, 1, 0, 1f); look(x, y, 0, 1, 1f); look(x, y, 1, 1, 1.414f); look(x, y, -1, 1, 1.414f) }
+        for (i in d.indices) if (outside[i]) d[i] = 0f
+        return d
     }
 
     /** Neither almost nothing nor a blob that fills the disc. */
@@ -132,11 +174,12 @@ class Symbols private constructor(private val size: Int) {
     }
 
     companion object {
-        /** Null if the icon has nothing that stands out, such as a photo or a plain color. */
+        /** Null if nothing usable stands out: a photo, a plain color, or a name written out too small to read. */
         fun of(icon: Drawable, size: Int): Bitmap? = Symbols(size * 2).run { find(icon)?.let { fit(it, size) } }
 
         /** Share of the space a symbol takes, so all of them look equally big. */
-        private const val SIDE = 0.78f
-        private const val DIAGONAL = 0.96f
+        private const val SIDE = 0.86f
+        private const val DIAGONAL = 1.1f
+        private const val WORDS = 2.6f
     }
 }

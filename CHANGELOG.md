@@ -1,5 +1,16 @@
 # Changes
 
+## 0.9.2
+
+- Hold an app on home and drag it to reorder your favorites, with Undo
+- New menu when you hold an app: its size and last update, up to four of its own shortcuts with pictures, and everything else in one row
+- Calm icons use the app's own icon, so a phone-wide icon theme no longer adds rings and plates to some of them
+- Calm icons are larger and closer to the same size. Apps without a usable symbol get a drawn icon before a letter
+- Settings start at the top, with switches for on and off. The preview shows the letter height
+- The System font is the phone's own, the same as in settings
+- Older widgets that are made to be square turn square once, so they line up with the rest
+- The highlight when you press an app no longer runs under the letters
+
 ## 0.9.1
 
 - Square widgets: hold home, tap a widget, then Style > Square. Widgets made to be square start that way

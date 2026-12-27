@@ -109,6 +109,18 @@ class LogicTest {
         assertEquals(152f, boxes.getValue(3).y, 0f)
     }
 
+    @Test fun draggingAnAppOnHomePinsWhatIsAboveIt() {
+        val rows = listOf("a", "b", "c", "d")
+        assertEquals(listOf("b", "a"), movePin(rows, listOf("a", "b"), 1, 0))
+        assertEquals("an app that is away keeps its pin", listOf("b", "a", "gone"), movePin(rows, listOf("a", "gone", "b"), 0, 1))
+        assertEquals("a suggestion dragged up becomes a pin", listOf("d", "a"), movePin(rows, listOf("a"), 3, 0))
+        assertEquals("a pin dragged down keeps what it passed", listOf("b", "c", "a"), movePin(rows, listOf("a"), 0, 2))
+        for (from in rows.indices) for (to in rows.indices) for (n in 0..4) {
+            val pins = movePin(rows, rows.take(n), from, to)
+            assertEquals("home looks the way you left it", rows.toMutableList().apply { add(to, removeAt(from)) }, pins + rows.filter { it !in pins })
+        }
+    }
+
     @Test fun squaresAreAsWideAsHighAndSitSideBySide() {
         val two = listOf(Tile(1, "p", 3, 142, square = true), Tile(2, "p", 3, 142, square = true))
         val boxes = placeTiles(two, 292f, 400f, 8f, Align.LEFT) { 40 }

@@ -13,8 +13,8 @@ android {
         applicationId = "app.znbed"
         minSdk = 31
         targetSdk = 37
-        versionCode = 8
-        versionName = "0.9.1"
+        versionCode = 9
+        versionName = "0.9.2"
     }
     signingConfigs {
         if (!key.isEmpty) create("own") {
