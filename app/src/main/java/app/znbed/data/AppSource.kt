@@ -3,8 +3,10 @@ package app.znbed.data
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
@@ -15,6 +17,7 @@ import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.MediaStore
+import android.util.DisplayMetrics
 import android.util.Log
 import app.znbed.logic.AppEntry
 import org.json.JSONArray
@@ -29,6 +32,9 @@ data class ShortcutRef(val pkg: String, val id: String, val user: UserHandle)
 
 /** A launchable app in a given profile (personal or work). */
 data class AppRef(val component: ComponentName, val user: UserHandle)
+
+/** [size] is the app itself, without its data. */
+data class AppDetails(val version: String, val size: Long, val updated: Long)
 
 class AppSource(private val context: Context, private val io: Executor) {
     val launcherApps: LauncherApps = context.getSystemService(LauncherApps::class.java)
@@ -111,6 +117,63 @@ class AppSource(private val context: Context, private val io: Executor) {
         return launcherApps.resolveActivity(Intent().setComponent(ref.component), ref.user)?.getIcon(0)
     }
 
+    /** The icon inside the app itself, before the phone or its theme changes it. Null if it can't be read. */
+    fun plainIcon(key: String): Drawable? {
+        val ref = ref(key) ?: return null
+        return try {
+            val info = launcherApps.resolveActivity(Intent().setComponent(ref.component), ref.user)?.activityInfo ?: return null
+            val res = context.packageManager.getResourcesForApplication(info.applicationInfo)
+            info.iconResource.takeIf { it != 0 }?.let { res.getDrawableForDensity(it, DisplayMetrics.DENSITY_XXXHIGH, null) }
+        } catch (e: PackageManager.NameNotFoundException) {
+            Log.w(TAG, "No own icon for $key", e)
+            null
+        } catch (e: RuntimeException) { // missing or broken resources
+            Log.w(TAG, "No own icon for $key", e)
+            null
+        }
+    }
+
+    /** What's worth knowing about an app before you change it. Read in the background, given on the main thread. */
+    fun details(key: String, done: (AppDetails) -> Unit) = io.execute {
+        val ref = ref(key) ?: return@execute
+        try {
+            val pkg = ref.component.packageName
+            val app = launcherApps.getApplicationInfo(pkg, 0, ref.user)
+            val files = listOfNotNull(app.sourceDir) + app.splitSourceDirs.orEmpty()
+            val info = context.packageManager.getPackageInfo(pkg, 0)
+            val d = AppDetails(info.versionName.orEmpty(), files.sumOf { File(it).length() }, info.lastUpdateTime)
+            main.post { done(d) }
+        } catch (e: PackageManager.NameNotFoundException) {
+            Log.w(TAG, "No details for $key", e)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "No details for $key", e)
+        }
+    }
+
+    /** Apps that came with the phone can't be uninstalled. */
+    fun canUninstall(ref: AppRef): Boolean = try {
+        launcherApps.getApplicationInfo(ref.component.packageName, 0, ref.user).flags and ApplicationInfo.FLAG_SYSTEM == 0
+    } catch (_: PackageManager.NameNotFoundException) {
+        false
+    }
+
+    /** An app's own shortcuts with their pictures, for its menu. Android only shares them with the current home app. */
+    fun actions(key: String, done: (List<Pair<ShortcutInfo, Drawable?>>) -> Unit) = io.execute {
+        val ref = ref(key) ?: return@execute
+        try {
+            if (!launcherApps.hasShortcutHostPermission()) return@execute
+            val query = LauncherApps.ShortcutQuery().setActivity(ref.component).setPackage(ref.component.packageName)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC)
+            // What the app always offers comes before what it adds as you use it, such as recent chats.
+            val found = launcherApps.getShortcuts(query, ref.user).orEmpty().filter { it.isEnabled }
+                .sortedWith(compareBy({ !it.isDeclaredInManifest }, { it.rank })).take(MAX_ACTIONS)
+                .map { it to launcherApps.getShortcutIconDrawable(it, 0) }
+            if (found.isNotEmpty()) main.post { done(found) }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "No shortcuts", e)
+        }
+    }
+
     fun user(key: String): UserHandle? = shortcut(key)?.user ?: ref(key)?.user
 
     fun removeShortcut(key: String) {
@@ -171,6 +234,7 @@ class AppSource(private val context: Context, private val io: Executor) {
 
     private companion object {
         const val SEP = '#'
+        const val MAX_ACTIONS = 4
         const val SHORTCUT = "shortcut:"
         const val TAG = "znbed"
     }

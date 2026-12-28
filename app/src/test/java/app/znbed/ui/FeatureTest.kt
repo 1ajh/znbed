@@ -267,7 +267,20 @@ class FeatureTest : HomeTest() {
             p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = r * .05f; c.drawCircle(w / 2, w / 2, r * .97f, p)
         }
         val clear = android.graphics.drawable.ColorDrawable(0)
-        val icons = mapOf<String, android.graphics.drawable.Drawable>(
+        fun themed(radius: Float, plate: Int, square: Boolean) = art { c, w, p -> // what a half-installed icon theme leaves
+            val r = w * radius
+            val box = android.graphics.RectF(w / 2 - r, w / 2 - r, w / 2 + r, w / 2 + r)
+            val corner = if (square) r * .5f else r
+            p.color = plate; c.drawRoundRect(box, corner, corner, p)
+            p.color = -1; c.drawRect(w / 2 - r * .4f, w / 2 - r * .3f, w / 2 + r * .4f, w / 2 + r * .3f, p)
+            p.style = android.graphics.Paint.Style.STROKE; p.strokeWidth = r * .04f; box.inset(r * .02f, r * .02f); c.drawRoundRect(box, corner, corner, p)
+        }
+        val own = if (android.os.Build.VERSION.SDK_INT < 33) emptyMap() else listOf(.2f, .25f, .3f, .33f).flatMap { r ->
+            listOf(0x4DFFFFFF, 0x26FFFFFF, 0).flatMap { plate -> listOf(true, false).map { sq ->
+                "own symbol $r ${Integer.toHexString(plate)} $sq" to android.graphics.drawable.AdaptiveIconDrawable(clear, clear, themed(r, plate, sq)) } }
+        }.toMap()
+        val icons = own + mapOf<String, android.graphics.drawable.Drawable>(
+            "small and old" to themed(.35f, 0x4DFFFFFF, false),
             "old" to picture(.5f),
             "layered" to android.graphics.drawable.AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(0xFF5865F2.toInt()), picture(1 / 3f)),
             "glass" to android.graphics.drawable.AdaptiveIconDrawable(clear, glass))
@@ -276,10 +289,155 @@ class FeatureTest : HomeTest() {
             val alpha = { x: Int, y: Int -> android.graphics.Color.alpha(b.getPixel(x, y)) }
             val wide = (0 until 90).filter { alpha(it, 45) > 40 }
             val high = (0 until 90).filter { alpha(45, it) > 40 }
-            assertTrue("$name is a rectangle again: ${wide.size} x ${high.size}", wide.size - high.size in 9..18)
-            assertTrue("$name fills its space", wide.size in 62..76)
+            assertTrue("$name is a rectangle again: ${wide.size} x ${high.size}", wide.size - high.size in 14..24)
+            assertTrue("$name fills its space", wide.size in 70..82)
             assertEquals("$name has no plate", 0, alpha(45, high.first() - 4))
         }
+    }
+
+    @Test fun aSymbolThatIsARingStaysOne() {
+        fun ring(thick: Float) = android.graphics.drawable.AdaptiveIconDrawable(android.graphics.drawable.ColorDrawable(0xFF224488.toInt()), object : android.graphics.drawable.Drawable() {
+            override fun draw(c: android.graphics.Canvas) {
+                val r = bounds.width() / 5f
+                c.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), r, android.graphics.Paint(1).apply { color = -1; style = android.graphics.Paint.Style.STROKE; strokeWidth = r * thick })
+            }
+            override fun setAlpha(a: Int) = Unit
+            override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
+            @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+        })
+        for (thick in listOf(.12f, .3f)) {
+            val b = app.znbed.data.Symbols.of(ring(thick), 90)!!
+            assertTrue((0 until 90).count { android.graphics.Color.alpha(b.getPixel(it, 45)) > 40 } in 4..40)
+            assertEquals(0, android.graphics.Color.alpha(b.getPixel(45, 45)))
+        }
+    }
+
+    @Test fun slicesOfBackgroundAreNotPartOfTheSymbol() {
+        fun icon(top: Boolean, bottom: Boolean) = android.graphics.drawable.AdaptiveIconDrawable(
+            android.graphics.drawable.ColorDrawable(0xFF2255AA.toInt()), object : android.graphics.drawable.Drawable() {
+                override fun draw(c: android.graphics.Canvas) {
+                    val p = android.graphics.Paint(1).apply { color = -1 }
+                    c.scale(bounds.width() / 270f, bounds.width() / 270f, 0f, 0f)
+                    c.translate(bounds.left * 270f / bounds.width() + 45f, bounds.top * 270f / bounds.width() + 45f) // 0..180 is what shows
+                    c.drawRect(65f, 60f, 115f, 120f, p)
+                    if (top) c.drawRect(-45f, -45f, 225f, 30f, p)
+                    if (bottom) c.drawRect(-45f, 150f, 225f, 225f, p)
+                    if (top && bottom) for (x in listOf(12f, 166f)) c.drawRect(x, 80f, x + 2f, 82f, p)
+                }
+                override fun setAlpha(a: Int) = Unit
+                override fun setColorFilter(f: android.graphics.ColorFilter?) = Unit
+                @Deprecated("") override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+            })
+        fun rows(b: android.graphics.Bitmap) = (0 until 90).count { y -> android.graphics.Color.alpha(b.getPixel(45, y)) > 100 }
+        val plain = rows(app.znbed.data.Symbols.of(icon(false, false), 90)!!)
+        assertEquals(plain.toFloat(), rows(app.znbed.data.Symbols.of(icon(true, true), 90)!!).toFloat(), 2f)
+        assertTrue("on one side it stays", rows(app.znbed.data.Symbols.of(icon(false, true), 90)!!) < plain)
+    }
+
+    @Test fun withoutASymbolTheDrawnIconComesBeforeTheLetter() {
+        val plain = android.graphics.drawable.ColorDrawable(android.graphics.Color.RED)
+        val drawn = app.znbed.data.LineIcons(home).draw(android.content.ComponentName("com.discord", "x"), 90)!!
+        assertTrue(Icons.calm(plain, 90, "Discord") { drawn }.sameAs(Icons.bitmap(90) { it.drawBitmap(drawn, 0f, 0f, null) }))
+        for (name in listOf("Amazon", "Mail", "Wallet", "Island", "8 Ball")) {
+            val b = Icons.calm(plain, 90, name)
+            val rows = (0 until 90).filter { y -> (0 until 90).any { x -> android.graphics.Color.alpha(b.getPixel(x, y)) > 128 } }
+            assertTrue("$name is as tall as a symbol: ${rows.size}", rows.size in 50..64)
+            assertEquals("and centered", 44.5f, (rows.first() + rows.last()) / 2f, 2f)
+        }
+    }
+
+    // --- holding an app ---
+
+    private fun rowNames() = (0 until home.topRows.childCount).map { (home.topRows.getChildAt(it) as AppRow).text.toString() }
+
+    private fun rowAt(i: Int): Pair<Float, Float> {
+        val at = IntArray(2)
+        home.topRows.getChildAt(i).let { it.getLocationInWindow(at); return at[0] + 200f to at[1] + it.height / 2f }
+    }
+
+    private fun holdRow(i: Int): Pair<Float, Float> {
+        val (x, y) = rowAt(i)
+        touch(android.view.MotionEvent.ACTION_DOWN, x, y)
+        idle(700)
+        return x to y
+    }
+
+    @Test fun holdingAndDraggingReordersHome() {
+        app().save(app().config.copy(pins = names.take(5).map(::key), fill = false))
+        use(Look())
+        val h = home.topRows.getChildAt(0).height
+        val (x, y) = holdRow(3)
+        assertTrue("the menu is there until you move", home.menu != null)
+        for (step in 1..6) { touch(android.view.MotionEvent.ACTION_MOVE, x, y - step * h * 3f / 6); idle(20) }
+        idle(200)
+        shot("dragging")
+        touch(android.view.MotionEvent.ACTION_UP, x, y - h * 3f)
+        idle(300)
+        val want = listOf("YouTube", "Firefox", "Discord", "TikTok", "Apple Music")
+        assertEquals(want, rowNames())
+        assertEquals(want.map(::key), app().config.pins)
+        assertTrue("dragging never opens an app", launched().isEmpty())
+        assertTrue((0 until 5).all { home.topRows.getChildAt(it).run { translationY == 0f && alpha == 1f } })
+        text(root, "Undo").performClick()
+        assertEquals(names.take(5), rowNames())
+        // Taken over by something else half way: nothing changes.
+        val (x2, y2) = holdRow(0)
+        touch(android.view.MotionEvent.ACTION_MOVE, x2, y2 + h * 2)
+        touch(android.view.MotionEvent.ACTION_CANCEL, x2, y2 + h * 2)
+        idle(300)
+        assertEquals(names.take(5), rowNames())
+        // Far past the end stops at the end.
+        val (x3, y3) = holdRow(0)
+        touch(android.view.MotionEvent.ACTION_MOVE, x3, y3 + 5000)
+        touch(android.view.MotionEvent.ACTION_UP, x3, y3 + 5000)
+        idle(300)
+        assertEquals("Firefox", rowNames().last())
+    }
+
+    @Test fun holdingWithoutMovingOnlyShowsTheMenu() {
+        val before = app().config.pins
+        val (x, y) = holdRow(0)
+        touch(android.view.MotionEvent.ACTION_MOVE, x + 3, y + 3)
+        touch(android.view.MotionEvent.ACTION_UP, x + 3, y + 3)
+        idle(300)
+        assertTrue(launched().isEmpty())
+        assertEquals(before, app().config.pins)
+        val menu = home.menu!!.view
+        assertTrue("it fits", menu.width <= root.width && menu.height <= root.height / 2)
+        for (s in listOf("Firefox", "Unpin", "Reorder", "Rename", "Hide", "App info")) text(menu, s)
+        shot("menu", menu)
+        (text(menu, "Reorder").parent as View).performClick()
+        assertEquals("PINS", shadowOf(home).nextStartedActivity.getStringExtra(SettingsActivity.PAGE))
+        // An ordinary tap still opens, and a quick swipe up is still search.
+        idle(500)
+        val (tx, ty) = rowAt(1)
+        touch(android.view.MotionEvent.ACTION_DOWN, tx, ty); touch(android.view.MotionEvent.ACTION_UP, tx, ty)
+        idle(100)
+        drag(tx, ty, tx, ty - 600)
+        assertEquals(HomeActivity.Mode.SEARCH, home.mode)
+    }
+
+    @Test fun letterHeightMovesTheLettersAndShowsInThePreview() {
+        fun top(): Int { // first row of pixels with a letter in it
+            val b = Icons.bitmap(home.rail.height) { home.rail.draw(it) }
+            return (0 until b.height).first { y -> (0 until home.rail.width).any { x -> android.graphics.Color.alpha(b.getPixel(x, y)) > 128 } }
+        }
+        val normal = top()
+        use(Look(railHeight = app.znbed.data.RailHeight.HIGH))
+        assertEquals(68 * home.resources.displayMetrics.density, (normal - top()).toFloat(), 3f)
+        val s = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        val content = s.findViewById<ViewGroup>(android.R.id.content)
+        s.show(SettingsActivity.Page.LAYOUT)
+        idle(100)
+        val letters = all(content).filterIsInstance<TextView>().first { it.text.startsWith("★") }
+        val high = letters.top
+        shot("settings-layout-high", content.getChildAt(0))
+        says(content, "Letter height: Normal").performClick()
+        idle(100)
+        assertTrue("$high ${letters.top}", letters.top > high + 30)
+        says(content, "Vibration").performClick()
+        assertTrue(!app().config.look.haptics)
+        assertEquals("Off", says(content, "Vibration").stateDescription)
     }
 
     @Test fun lineIconsAreFoundByApp() {

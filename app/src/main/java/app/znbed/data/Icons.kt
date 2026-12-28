@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
 import android.graphics.Typeface
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
@@ -43,15 +44,25 @@ object Icons {
 
     fun original(icon: Drawable, size: Int): Bitmap = bitmap(size) { icon.drawIn(it, 0, size) }
 
-    /** Every app the same way: one white symbol, as large as the space allows. Without a usable symbol, its first letter. */
-    fun calm(icon: Drawable, size: Int, name: String): Bitmap {
-        val symbol = Symbols.of(icon, size)
+    /**
+     * Every app the same way: one white symbol, as large as the space allows.
+     * Without a usable symbol, [drawn] if there is one, otherwise its first letter.
+     */
+    fun calm(icon: Drawable, size: Int, name: String, drawn: () -> Bitmap? = { null }): Bitmap {
+        val symbol = Symbols.of(icon, size) ?: drawn()
         return bitmap(size) { canvas ->
             val smooth = Paint(Paint.ANTI_ALIAS_FLAG)
             if (symbol == null) {
-                smooth.apply { color = Color.WHITE; textSize = size * 0.8f; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+                smooth.apply { color = Color.WHITE; textSize = size.toFloat(); typeface = Typeface.DEFAULT_BOLD }
                 val letter = name.trim().take(1).uppercase()
-                canvas.drawText(letter, size / 2f, size / 2f - (smooth.ascent() + smooth.descent()) / 2, smooth)
+                val b = Rect()
+                smooth.getTextBounds(letter, 0, letter.length, b)
+                if (b.isEmpty) return@bitmap
+                // As tall as the symbols are, going by the letter itself and not its line.
+                val scale = minOf(size * 0.68f / b.height(), size * 0.78f / b.width())
+                canvas.translate(size / 2f, size / 2f)
+                canvas.scale(scale, scale)
+                canvas.drawText(letter, -b.exactCenterX(), -b.exactCenterY(), smooth)
                 return@bitmap
             }
             canvas.drawBitmap(symbol, 0f, 0f, null)
@@ -59,7 +70,7 @@ object Icons {
     }
 
     /** Raise this when the drawing changes, so phones don't keep showing icons cached by an older version. */
-    const val DRAWING = 4
+    const val DRAWING = 7
 
     fun Drawable.drawIn(canvas: Canvas, from: Int, to: Int) {
         setBounds(from, from, to, to)

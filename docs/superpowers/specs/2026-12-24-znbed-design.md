@@ -198,3 +198,15 @@ Automated tests cover rail selection, tile fitting, weather age, top-app ranking
 - Tapping the weather opens znbed's own forecast page, which also works offline and links to the phone's weather app.
 - A returning connection is tried at once. Before, a failed try blocked the next one for a minute.
 - Licence: noncommercial, public source for shared versions, credit.
+
+## Changes in 0.9.2
+
+- Holding an app on home shows its menu; moving before letting go puts the menu away and drags the app. Dropping pins everything above the last pin, so home stays as it was left. Undo brings the old order back.
+- The menu names the app, its size and last update, up to four of its own shortcuts, and all actions in one row, so it fits on screen without scrolling.
+- Calm and drawn icons start from the icon inside the app, not the one the phone hands out, because phone-wide icon themes change that one. A plate or thin rim is still removed wherever it sits, also from an app's own one-color symbol.
+- Settings pages start under the title. Reaching for the lowest control matters less there than pages that look finished.
+
+## Changes in 0.9.3
+
+- Resizing counts from where the drag began, not from where the widget is now, so a widget that lands in another row keeps its height.
+- A square sends its neighbor to another row only if that makes it at least 16 dp larger. Otherwise it stops beside it.

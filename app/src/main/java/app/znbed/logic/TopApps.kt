@@ -20,6 +20,16 @@ fun topApps(pins: List<String>, auto: List<String>, installed: Set<String>): Lis
     return shown + auto.filter { it in installed && it !in shown }.distinct().take(room)
 }
 
+/**
+ * The pins after the app at [from] is dragged to [to] on home, which shows [rows]. Everything above the
+ * last pin becomes one too, so home stays exactly as you left it. Pins that aren't on home go to the end.
+ */
+fun movePin(rows: List<String>, pins: List<String>, from: Int, to: Int): List<String> {
+    val next = rows.toMutableList().apply { add(to, removeAt(from)) }
+    val fixed = next.take(next.indices.last { it == to || next[it] in pins } + 1)
+    return fixed + pins.filter { it !in fixed }
+}
+
 /** Chosen at most daily by the caller, so rows never move around under your thumb. */
 fun pickAuto(
     pins: List<String>, usage: Map<String, Usage>, defaults: List<String>,

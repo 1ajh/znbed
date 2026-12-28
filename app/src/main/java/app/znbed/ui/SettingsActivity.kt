@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -22,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.window.OnBackInvokedCallback
@@ -51,7 +53,7 @@ import java.io.InputStream
 /**
  * A short menu that says what is set now, with one page per topic. Pages that change the look
  * keep a live preview in view. The controls keep the system font, so no font choice can make
- * this screen hard to read, and they sit at the bottom, within thumb reach.
+ * this screen hard to read.
  */
 class SettingsActivity : Activity() {
     enum class Page(val title: Int, val parent: Page?, val previews: Boolean = false) {
@@ -115,8 +117,7 @@ class SettingsActivity : Activity() {
             addView(title)
         }
         body = column().apply {
-            gravity = Gravity.BOTTOM
-            setPadding(dp(16), dp(8), dp(16), dp(16))
+            setPadding(dp(16), dp(12), dp(16), dp(24))
         }
         scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -206,9 +207,8 @@ class SettingsActivity : Activity() {
         row(Page.FONT, fontName())
         row(Page.COLOR, getString(inks[look.ink.ordinal]))
         segments(R.string.text_size, textSizes, { look.text.ordinal }) { set(look.copy(text = TextSize.entries[it])) }
-        segments(R.string.bold, listOf(R.string.off, R.string.on), { if (look.bold) 1 else 0 }) { set(look.copy(bold = it == 1)) }
-        segments(R.string.contrast, listOf(R.string.normal, R.string.high),
-            { if (look.contrast) 1 else 0 }) { set(look.copy(contrast = it == 1)) }
+        switch(R.string.bold, { look.bold }) { set(look.copy(bold = it)) }
+        switch(R.string.high_contrast, { look.contrast }) { set(look.copy(contrast = it)) }
     }
 
     private fun buildFonts() {
@@ -239,8 +239,7 @@ class SettingsActivity : Activity() {
             { if (look.railLeft) 0 else 1 }) { set(look.copy(railLeft = it == 0)) }
         segments(R.string.letters_height, listOf(R.string.normal, R.string.high),
             { look.railHeight.ordinal }) { set(look.copy(railHeight = RailHeight.entries[it])) }
-        segments(R.string.vibration, listOf(R.string.off, R.string.on),
-            { if (look.haptics) 1 else 0 }) { set(look.copy(haptics = it == 1)) }
+        switch(R.string.vibration, { look.haptics }) { set(look.copy(haptics = it)) }
     }
 
     private fun buildColors() = addGroup(getString(R.string.color), Ink.entries.map { ink ->
@@ -257,12 +256,10 @@ class SettingsActivity : Activity() {
         if (look.backdrop != Backdrop.BLACK) row(getString(R.string.change_wallpaper), null) {
             startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
         }
-        segments(R.string.battery, listOf(R.string.off, R.string.on),
-            { if (look.battery) 1 else 0 }) { set(look.copy(battery = it == 1)) }
-        segments(R.string.next_alarm, listOf(R.string.off, R.string.on),
-            { if (look.alarm) 1 else 0 }) { set(look.copy(alarm = it == 1)) }
-        segments(R.string.next_event, listOf(R.string.off, R.string.on), { if (look.events) 1 else 0 }) {
-            if (it == 0 || app.tidbits.mayReadCalendar()) set(look.copy(events = it == 1))
+        switch(R.string.battery, { look.battery }) { set(look.copy(battery = it)) }
+        switch(R.string.next_alarm, { look.alarm }) { set(look.copy(alarm = it)) }
+        switch(R.string.next_event, { look.events }) {
+            if (!it || app.tidbits.mayReadCalendar()) set(look.copy(events = it))
             else requestPermissions(arrayOf(Manifest.permission.READ_CALENDAR), CALENDAR)
         }
         segments(R.string.swipe_down, listOf(R.string.alerts, R.string.search, R.string.off),
@@ -299,8 +296,8 @@ class SettingsActivity : Activity() {
                 button("×", R.string.unpin_named, true) { save(pins - key) }
             })
         }
-        segments(R.string.fill, listOf(R.string.off, R.string.on), { if (app.config.fill) 1 else 0 }) {
-            app.save(app.config.copy(fill = it == 1))
+        switch(R.string.fill, { app.config.fill }) {
+            app.save(app.config.copy(fill = it))
             update()
         }
     }
@@ -504,7 +501,7 @@ class SettingsActivity : Activity() {
         previewLetters.typeface = style.typeface
         previewLetters.setTextColor(style.ink)
         (previewLetters.layoutParams as FrameLayout.LayoutParams).gravity =
-            Gravity.CENTER_VERTICAL or if (look.railLeft) Gravity.LEFT else Gravity.RIGHT
+            (if (page != Page.LAYOUT) Gravity.CENTER_VERTICAL else if (look.railHeight == RailHeight.HIGH) Gravity.TOP else Gravity.BOTTOM) or if (look.railLeft) Gravity.LEFT else Gravity.RIGHT
         previewLetters.requestLayout()
         preview.removeAllViews()
         preview.addView(style.clock(look.text.clock, "h:mm", "HH:mm").apply { setPadding(style.left, 0, 0, 0) })
@@ -633,26 +630,65 @@ class SettingsActivity : Activity() {
 
     /** One line: what it is on the left, all the choices on the right. Big text gets two lines. */
     private fun segments(title: Int, choices: List<Int>, chosen: () -> Int, pick: (Int) -> Unit) {
-        val buttons = LinearLayout(this).apply { isBaselineAligned = false }
+        val buttons = LinearLayout(this).apply {
+            isBaselineAligned = false
+            background = Style.rounded(context, Style.SURFACE, 14)
+        }
         choices.forEachIndexed { i, name ->
             buttons.addView(tile(getString(name)).apply {
+                setPadding(dp(2), 0, dp(2), 0)
                 setAutoSizeTextTypeUniformWithConfiguration(8, 14, 1, TypedValue.COMPLEX_UNIT_SP)
                 contentDescription = "${getString(title)}: ${getString(name)}"
                 setOnClickListener { pick(i) }
-                refreshers += { mark(this, chosen() == i) }
-            }, cell())
+                refreshers += {
+                    val on = chosen() == i
+                    isSelected = on // read out by screen readers
+                    setTextColor(if (on) -1 else FAINT)
+                    background = if (on) Style.rounded(context, 0xFF4A4A4A.toInt(), 11) else null
+                }
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
         }
         val name = label(16f, getString(title)).apply { setPadding(dp(4), 0, 0, 0) }
         body.addView(LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(4))
             if (resources.configuration.fontScale > 1.3f) {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.START
                 addView(name)
                 addView(buttons, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             } else {
-                addView(name, LinearLayout.LayoutParams(dp(104), WRAP_CONTENT))
+                addView(name, LinearLayout.LayoutParams(dp(112), WRAP_CONTENT))
                 addView(buttons, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
+        })
+    }
+
+    /** One line that is on or off. The whole line switches it. */
+    private fun switch(title: Int, isOn: () -> Boolean, turn: (Boolean) -> Unit) {
+        val knob = Switch(this).apply {
+            isClickable = false
+            isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+            thumbTintList = ColorStateList(states, intArrayOf(-1, 0xFFB0B0B0.toInt()))
+            trackTintList = ColorStateList(states, intArrayOf(0xFF8A8A8A.toInt(), 0xFF3A3A3A.toInt()))
+        }
+        val line = object : LinearLayout(this) {
+            override fun getAccessibilityClassName(): CharSequence = Switch::class.java.name
+        }
+        body.addView(line.apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = dp(58)
+            setPadding(dp(4), 0, dp(4), 0)
+            contentDescription = getString(title)
+            Style.touchable(this)
+            addView(label(16f, getString(title)), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            addView(knob)
+            setOnClickListener { turn(!isOn()) }
+            refreshers += {
+                knob.isChecked = isOn()
+                stateDescription = getString(if (isOn()) R.string.on else R.string.off)
             }
         })
     }

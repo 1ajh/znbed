@@ -5,6 +5,7 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import android.widget.TextView
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -41,7 +42,9 @@ object Fonts {
 
     /** Falls back to the system font if [id] is unknown or its file is gone or damaged. */
     fun typeface(context: Context, id: String, bold: Boolean = false): Typeface = loaded.getOrPut("$id|$bold") {
-        val system = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        // Some phones have their own font for apps and keep Android's as the default. A plain text view knows which.
+        val own = TextView(context).typeface ?: Typeface.DEFAULT
+        val system = if (bold) Typeface.create(own, Typeface.BOLD) else own
         val choice = groups.firstNotNullOfOrNull { g -> g.second.find { it.id == id && id != SYSTEM } }
         val builder = when {
             id.startsWith(IMPORTED) -> Typeface.Builder(File(dir(context), File(id.removePrefix(IMPORTED)).name))

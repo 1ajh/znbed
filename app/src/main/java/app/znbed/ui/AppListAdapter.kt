@@ -2,10 +2,13 @@ package app.znbed.ui
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -40,7 +43,12 @@ class AppRow(context: Context, private val icons: IconStore, private val style: 
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
         compoundDrawablePadding = style.dp(14)
-        Style.touchable(this)
+        // Where you pressed, without running under the letters.
+        val rail = style.dp(Style.RAIL_DP)
+        val edge = style.dp(8)
+        val left = style.look.railLeft
+        foreground = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), null,
+            InsetDrawable(Style.rounded(context, -1, 16), if (left) rail else edge, 0, if (left) edge else rail, 0))
     }
 
     /** Makes the row, and its text if needed, fit [height]. True if anything changed. */

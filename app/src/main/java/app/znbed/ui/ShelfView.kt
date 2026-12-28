@@ -18,10 +18,10 @@ import app.znbed.R
 import app.znbed.logic.Align
 import app.znbed.logic.Limits
 import app.znbed.logic.Tile
-import app.znbed.logic.fitTile
+import app.znbed.logic.dragCorner
 import app.znbed.logic.moveUnit
-import app.znbed.logic.nearestCols
 import app.znbed.logic.placeTiles
+import app.znbed.logic.resized
 import app.znbed.logic.tileWidth
 import app.znbed.logic.unitOf
 import app.znbed.logic.units
@@ -63,6 +63,8 @@ class ShelfView(context: Context, private val style: Style, private val create: 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     private var grabX = 0f
     private var grabY = 0f
+    private var fromWide = 0f
+    private var fromHigh = 0f
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = -1; strokeWidth = 2 * density }
 
     init {
@@ -178,8 +180,10 @@ class ShelfView(context: Context, private val style: Style, private val create: 
                 val reach = 28 * density
                 if (f != null && abs(e.x - f.right) < reach && abs(e.y - f.bottom) < reach) {
                     resizing = true
-                    grabX = f.right - e.x
-                    grabY = f.bottom - e.y
+                    downX = e.x
+                    downY = e.y
+                    fromWide = f.width / density
+                    fromHigh = f.height / density
                     parent.requestDisallowInterceptTouchEvent(true)
                 } else {
                     hit(e.x, e.y).let { selected = it; onSelect(it) }
@@ -188,7 +192,7 @@ class ShelfView(context: Context, private val style: Style, private val create: 
                 }
             }
             MotionEvent.ACTION_MOVE -> when {
-                resizing -> resizeTo(e.x + grabX, e.y + grabY)
+                resizing -> resizeBy((e.x - downX) / density, (e.y - downY) / density)
                 dragging != null -> dragTo(e.x, e.y)
                 selected != null && hypot(e.x - downX, e.y - downY) > slop -> {
                     val f = frames.getValue(selected!!)
@@ -233,14 +237,9 @@ class ShelfView(context: Context, private val style: Style, private val create: 
         dragging = null
     }
 
-    private fun resizeTo(x: Float, y: Float) {
+    private fun resizeBy(dx: Float, dy: Float) {
         val tile = tiles.find { it.id == selected } ?: return
-        val f = frames.getValue(tile.id)
-        val wide = (x - f.left) / density
-        val high = (y - f.top) / density
-        // A square follows whichever way the finger went further.
-        if (tile.square) resize(tile.copy(height = (if (abs(wide - tile.height) > abs(high - tile.height)) wide else high).roundToInt()))
-        else resize(tile.copy(cols = nearestCols(wide, widthDp, GAP), height = (high / STEP).roundToInt() * STEP))
+        apply(dragCorner(tiles, tile.id, fromWide, fromHigh, dx, dy, unitLimits(tile), widthDp, roomDp, GAP))
     }
 
     /** Makes a widget square, or lets its width and height differ again. False if a square doesn't fit. */
@@ -252,12 +251,11 @@ class ShelfView(context: Context, private val style: Style, private val create: 
     }
 
     /** Applies the nearest size the widget supports and home has room for. */
-    private fun resize(wanted: Tile): Boolean {
-        val mates = unitOf(tiles, wanted.id).mapTo(HashSet()) { it.id }
-        fun with(t: Tile) = tiles.map { if (it.id in mates) it.copy(cols = t.cols, height = t.height, square = t.square) else it }
-        val fitted = fitTile(wanted, ::with, unitLimits(wanted), widthDp, roomDp, GAP) ?: return false
-        if (fitted in tiles) return false
-        submit(with(fitted), align)
+    private fun resize(wanted: Tile) = apply(resized(tiles, wanted, unitLimits(wanted), widthDp, roomDp, GAP))
+
+    private fun apply(next: List<Tile>?): Boolean {
+        if (next == null || next == tiles) return false
+        submit(next, align)
         return true
     }
 
@@ -397,7 +395,6 @@ class ShelfView(context: Context, private val style: Style, private val create: 
 
     companion object {
         const val GAP = 8f
-        private const val STEP = 8
         private const val RADIUS = 16
 
         /** One color, like the calm icons: [ink] for the light parts, never brighter than they are. Swapped, light parts turn dark. */

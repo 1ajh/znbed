@@ -66,6 +66,7 @@ import app.znbed.logic.SHELF_COLUMNS
 import app.znbed.logic.WEATHER_ID
 import app.znbed.logic.Tile
 import app.znbed.logic.fitTile
+import app.znbed.logic.movePin
 import app.znbed.logic.pickAuto
 import app.znbed.logic.plusLaunch
 import app.znbed.logic.search
@@ -122,6 +123,9 @@ class HomeActivity : Activity(), AppActions {
     var editing = false
         private set
     private var editWhenReady = false
+    internal var menu: AppMenu? = null
+        private set
+    private lateinit var drag: RowDrag
     private var justStacked = false
     private var pending: AppWidgetProviderInfo? = null
     private var pendingId = 0
@@ -160,11 +164,22 @@ class HomeActivity : Activity(), AppActions {
         list.post {
             if (mode == Mode.HOME) listPane.visibility = View.INVISIBLE
             preload()
+            squareUp()
             // Asking Android which widgets it holds is slow, so not before home is on screen.
             app.io.execute {
                 val held = app.widgets.held()
                 runOnUiThread { app.widgets.free(held.filter { id -> id != pendingId && id !in removed && config.tiles.none { it.id == id } }) }
             }
+        }
+    }
+
+    /** Once: widgets added before there were squares, but made to be one, stop floating in a wider tile. */
+    private fun squareUp() {
+        if (config.squared) return
+        app.save(config.copy(squared = true))
+        config.tiles.filter { it.id > 0 && !it.square && it.stack == 0 }.forEach { tile ->
+            val info = app.widgets.info(tile.id) ?: return@forEach
+            if (info.targetCellWidth > 0 && info.targetCellWidth == info.targetCellHeight) shelf.square(tile.id, true)
         }
     }
 
@@ -196,6 +211,8 @@ class HomeActivity : Activity(), AppActions {
         if (listening) getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(online)
         listening = false
         if (style.look.battery) unregisterReceiver(battery)
+        menu?.dismiss()
+        menu = null
         hideUndo()
         show(Mode.HOME) // coming back always lands on the same view
         super.onStop()
@@ -343,13 +360,18 @@ class HomeActivity : Activity(), AppActions {
         renderWeather()
     }
 
+    private fun topKeys(): List<String> =
+        topApps(config.pins, if (config.fill) config.auto else emptyList(), visible.mapTo(HashSet()) { it.key })
+
     private fun renderTop() {
+        if (drag.active) return // drawn again when you let go
         val byKey = visible.associateBy { it.key }
-        val apps = topApps(config.pins, if (config.fill) config.auto else emptyList(), byKey.keys).map(byKey::getValue)
+        val apps = topKeys().map(byKey::getValue)
         while (topRows.childCount > apps.size) topRows.removeViewAt(topRows.childCount - 1)
         while (topRows.childCount < apps.size) topRows.addView(AppRow(this, icons, style).also { row ->
             row.setOnClickListener { open(row) }
-            row.setOnLongClickListener { menu(row); true }
+            row.setOnLongClickListener { if (menu(row, true)) drag.hold(row); true }
+            row.setOnTouchListener(drag)
         })
         apps.forEachIndexed { i, a -> (topRows.getChildAt(i) as AppRow).bind(a) }
     }
@@ -435,12 +457,23 @@ class HomeActivity : Activity(), AppActions {
         }
     }
 
-    private fun menu(row: AppRow) {
-        if (rail.blocksTaps || editing) return
+    /** False if this isn't the moment for a menu. */
+    private fun menu(row: AppRow, onHome: Boolean): Boolean {
+        if (rail.blocksTaps || editing) return false
         // The rest of this touch belongs to the menu; it must not turn into a swipe.
         row.parent.requestDisallowInterceptTouchEvent(true)
-        row.app?.let { showAppMenu(row, it.key, it.key in config.pins, app.source, this) }
+        menu?.dismiss()
+        menu = row.app?.let { AppMenu(row, it.key, it.key in config.pins, onHome, app.source, this).show() }
+        return menu != null
     }
+
+    private fun dropped(from: Int, to: Int) {
+        val rows = topKeys()
+        if (from == to || from !in rows.indices || to !in rows.indices) return renderTop()
+        change(config.copy(pins = movePin(rows, config.pins, from, to)), getString(R.string.moved_msg, app.label(rows[from])))
+    }
+
+    override fun reorder() = openSettings(SettingsActivity.Page.PINS)
 
     private fun openSettings(page: SettingsActivity.Page = SettingsActivity.Page.MAIN) {
         if (!rail.blocksTaps) startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.PAGE, page.name))
@@ -797,6 +830,7 @@ class HomeActivity : Activity(), AppActions {
             setOnClickListener { becomeHome() }
         }
         topRows = rows
+        drag = RowDrag(rows, { menu?.dismiss() }, ::dropped)
         shelf = ShelfView(context, style) {
             when (Own.of(it.id)) {
                 Own.WEATHER -> WeatherView(this@HomeActivity, style).also { v ->
@@ -888,7 +922,7 @@ class HomeActivity : Activity(), AppActions {
                 override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) = Unit
             })
         }
-        adapter = AppListAdapter(style.dimmed, { AppRow(this@HomeActivity, icons, style) }, ::open, ::menu)
+        adapter = AppListAdapter(style.dimmed, { AppRow(this@HomeActivity, icons, style) }, ::open) { menu(it, false) }
         layout = LinearLayoutManager(context)
         list = RecyclerView(context).apply {
             layoutManager = layout

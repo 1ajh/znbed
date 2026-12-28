@@ -62,10 +62,14 @@ class IconStore(
     private fun draw(app: AppEntry, prefix: String, file: File): Bitmap? {
         val user = source.user(app.key) ?: return null
         val own = source.icon(app.key) ?: return null
+        val component = source.ref(app.key)?.component
+        val line = { component?.let { lines.draw(it, sizePx) } }
+        // Only the original style should follow an icon theme set for the whole phone.
+        val calm = { Icons.calm(source.plainIcon(app.key) ?: own, sizePx, app.label, line) }
         val plain = when {
             look == Icons.ORIGINAL -> Icons.original(own, sizePx)
-            look == Icons.LINES -> source.ref(app.key)?.let { lines.draw(it.component, sizePx) } ?: Icons.calm(own, sizePx, app.label)
-            else -> source.ref(app.key)?.let { pack?.first?.draw(it.component, own, sizePx) } ?: Icons.calm(own, sizePx, app.label)
+            look == Icons.LINES -> line() ?: calm()
+            else -> component?.let { pack?.first?.draw(it, own, sizePx) } ?: calm()
         }
         // Work apps keep their badge in every style.
         val bitmap = if (user == Process.myUserHandle()) plain else

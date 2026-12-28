@@ -215,7 +215,7 @@ class WeatherTest : HomeTest() {
 
     @Test fun settingsAreKept() {
         val c = Config(weather = berlin.copy(fahrenheit = true))
-        ConfigStore(home.filesDir).save(c)
+        app().io.submit { ConfigStore(home.filesDir).save(c) }.get() // after whatever home itself is still saving
         assertEquals(c, ConfigStore(home.filesDir).load())
     }
 
