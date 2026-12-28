@@ -1,6 +1,8 @@
 package app.znbed.logic
 
+import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 const val SHELF_COLUMNS = 6
 
@@ -57,7 +59,7 @@ fun colsFor(wanted: Float, width: Float, gap: Float) =
     (1..SHELF_COLUMNS).firstOrNull { tileWidth(it, width, gap) >= wanted - 0.5f } ?: SHELF_COLUMNS
 
 /** The number of columns closest to [wide]. */
-fun nearestCols(wide: Float, width: Float, gap: Float) = (1..SHELF_COLUMNS).minBy { kotlin.math.abs(tileWidth(it, width, gap) - wide) }
+fun nearestCols(wide: Float, width: Float, gap: Float) = (1..SHELF_COLUMNS).minBy { abs(tileWidth(it, width, gap) - wide) }
 
 private fun Tile.high(width: Float) = if (square) minOf(height.toFloat(), width) else height.toFloat()
 private fun Tile.wide(width: Float, gap: Float) = if (square) high(width) else tileWidth(cols, width, gap)
@@ -154,7 +156,44 @@ fun fitTile(tile: Tile, others: (Tile) -> List<Tile>, limits: Limits, width: Flo
     val least = if (t.square) limits.sides(width, gap).first else limits.minHeight
     while (wantedHeight(others(t), width, gap) > room) {
         if (t.height <= least) return null
-        t = t.copy(height = (t.height - 4).coerceAtLeast(least))
+        t = t.copy(height = t.height - 1)
     }
     return t
 }
+
+/** [wanted] and everything stacked with it at the nearest size that is supported and fits, or null if none does. */
+fun resized(tiles: List<Tile>, wanted: Tile, limits: Limits, width: Float, room: Float, gap: Float): List<Tile>? {
+    val mates = unitOf(tiles, wanted.id).mapTo(HashSet()) { it.id }
+    fun with(t: Tile) = tiles.map { if (it.id in mates) it.copy(cols = t.cols, height = t.height, square = t.square) else it }
+    return fitTile(wanted, ::with, limits, width, room, gap)?.let(::with)
+}
+
+/** How much a square grows. It follows the direction the finger went further in, and never jumps when that changes. */
+fun squareStep(dx: Float, dy: Float) = if (dx * dy < 0) dx + dy else if (abs(dx) > abs(dy)) dx else dy
+
+/** How far past the edge, in dp, before a square sends its neighbors to another row. */
+private const val HOLD = 16
+
+/**
+ * The tiles after the corner of [id] was dragged by [dx] and [dy] from where it was [wide] by [high]. Counting from there, and not from where the tile is
+ * now, keeps its size steady when it lands in another row. Changes that move things need a clear pull, so nothing flickers at the edge.
+ */
+fun dragCorner(tiles: List<Tile>, id: Int, wide: Float, high: Float, dx: Float, dy: Float, limits: Limits, width: Float, room: Float, gap: Float): List<Tile>? {
+    val now = tiles.find { it.id == id } ?: return null
+    if (!now.square) {
+        val cols = if (abs(wide + dx - tileWidth(now.cols, width, gap)) < 0.65f * (tileWidth(1, width, gap) + gap)) now.cols else nearestCols(wide + dx, width, gap)
+        return resized(tiles, now.copy(cols = cols, height = ((high + dy) / HEIGHT_STEP).roundToInt() * HEIGHT_STEP), limits, width, room, gap)
+    }
+    val next = resized(tiles, now.copy(height = (high + squareStep(dx, dy)).roundToInt()), limits, width, room, gap) ?: return null
+    fun shape(all: List<Tile>) = rows(all, width, gap).map { row -> row.map { it.id } }
+    val shape = shape(tiles)
+    if (shape(next) == shape) return next
+    // The size closest to the finger that leaves the neighbors where they are.
+    val to = next.first { it.id == id }.height
+    val held = (if (to > now.height) to downTo now.height else to..now.height).firstNotNullOfOrNull { side ->
+        resized(tiles, now.copy(height = side), limits, width, room, gap)?.takeIf { shape(it) == shape }
+    } ?: return next
+    return if (abs(to - held.first { it.id == id }.height) < HOLD) held else next
+}
+
+private const val HEIGHT_STEP = 8

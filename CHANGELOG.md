@@ -1,5 +1,11 @@
 # Changes
 
+## 0.9.3
+
+- Resizing a widget no longer makes the one beside it flicker between two places
+- A widget that moves to the next row while you widen it keeps its height
+- A square widget follows your finger evenly in both directions
+
 ## 0.9.2
 
 - Hold an app on home and drag it to reorder your favorites, with Undo
